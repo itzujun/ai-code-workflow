@@ -66,12 +66,12 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 		if failure != "" {
 			return fmt.Errorf("基准分支 %s 的代码本身没有通过检查，AI 尚未开始修改。请先修复后再点击继续。\n\n%s", c.req.BaseBranch, lastLines(failure, 20))
 		}
-	case !dirty && !pendingMessage(msgs):
+	case started && !pendingMessage(msgs):
 		// 重试时先检查：上次可能是环境或命令配置的问题，不一定要改代码。
 		if err := c.store.SetPhase(ctx, job.Id, phasePrecheck, 0); err != nil {
 			return err
 		}
-		// 先整理：只是格式问题时，不需要让 AI 处理。
+		// 先整理并提交上次中断留下的改动：只是格式问题时，不需要让 AI 处理。
 		if failure, err = c.commit(ctx, 0); err != nil {
 			return err
 		}

@@ -199,9 +199,17 @@ func TestRetryFormatsBeforeCallingAI(t *testing.T) {
 	if _, err := s.UpdateRepo(t.Context(), 1, cfg); err != nil {
 		t.Fatal(err)
 	}
+	// 上次中断时留下的改动也要提交
+	if err := os.WriteFile(filepath.Join(f.last().Dir, "interrupted.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	api.want(200, "POST", "/api/requirements/1/retry", "")
 	if d := api.waitJob("succeeded"); d.Requirement.Status != "reviewing" || f.count() != calls {
 		t.Fatalf("status %s, AI calls %d", d.Requirement.Status, f.count()-calls)
+	}
+	var diff types.DiffResp
+	if api.call("GET", "/api/requirements/1/diff", "", &diff); !strings.Contains(diff.Patch, "interrupted.txt") {
+		t.Fatal("interrupted changes were lost")
 	}
 
 	// 没有通过检查的执行计入参考，没有调用 AI 的重试不计入
