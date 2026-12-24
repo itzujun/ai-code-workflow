@@ -79,6 +79,60 @@ func Clone(ctx context.Context, url, dest string) error {
 	return os.Rename(work, dest)
 }
 
+// Branches 更新远程信息并返回所有远程分支，按名称排序。
+func Branches(ctx context.Context, dir string) ([]string, error) {
+	if _, err := run(ctx, dir, "fetch", "--prune", "origin"); err != nil {
+		return nil, err
+	}
+	out, err := run(ctx, dir, "for-each-ref", "--format=%(refname)", "refs/remotes/origin")
+	if err != nil {
+		return nil, err
+	}
+	branches := []string{}
+	for line := range strings.Lines(out) {
+		name := strings.TrimPrefix(strings.TrimSpace(line), "refs/remotes/origin/")
+		if name != "" && name != "HEAD" {
+			branches = append(branches, name)
+		}
+	}
+	return branches, nil
+}
+
+// ValidBranchName 按 git 的规则检查新分支名。
+func ValidBranchName(ctx context.Context, name string) bool {
+	if name == "" || name == "HEAD" || len(name) > 200 || strings.HasPrefix(name, "-") {
+		return false
+	}
+	_, err := run(ctx, "", "check-ref-format", "refs/heads/"+name)
+	return err == nil
+}
+
+// CreateRemoteBranch 从远程分支 from 创建远程分支 name，并更新本地的远程信息。
+// lease 的期望值为空，表示 name 在远程必须不存在，因此不会覆盖他人的分支。
+func CreateRemoteBranch(ctx context.Context, dir, from, name string) error {
+	_, err := run(ctx, dir, "push", "--force-with-lease=refs/heads/"+name+":", "origin",
+		"refs/remotes/origin/"+from+":refs/heads/"+name)
+	if err != nil {
+		return err
+	}
+	_, err = run(ctx, dir, "fetch", "origin")
+	return err
+}
+
+// Switch 切换到远程已有的分支，并更新到最新提交。branch 必须来自 Branches。
+// 有本地改动或无法快进时报错，不会丢弃任何内容。
+func Switch(ctx context.Context, dir, branch string) error {
+	if _, err := run(ctx, dir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+		if _, err := run(ctx, dir, "switch", branch); err != nil {
+			return err
+		}
+	} else if _, err := run(ctx, dir, "switch", "--track", "-c", branch, "refs/remotes/origin/"+branch); err != nil {
+		return err
+	}
+	_, err := run(ctx, dir, "merge", "--ff-only", "refs/remotes/origin/"+branch)
+	return err
+}
+
 func run(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir

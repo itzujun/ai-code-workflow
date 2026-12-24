@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -29,7 +30,7 @@ func toRepo(r *store.Repo) (*types.Repo, error) {
 	}
 	out := &types.Repo{
 		Id: r.Id, GitUrl: r.GitUrl, CanonicalUrl: r.CanonicalUrl, Kind: r.Kind,
-		DefaultBranch: r.DefaultBranch, LocalPath: r.LocalPath,
+		DefaultBranch: r.DefaultBranch, CurrentBranch: r.CurrentBranch, LocalPath: r.LocalPath,
 		CloneStatus: r.CloneStatus, CloneError: r.CloneError,
 		BuildCmd: r.BuildCmd, LintCmd: r.LintCmd, TestCmd: r.TestCmd, ScanCmd: r.ScanCmd,
 		RiskRules: rules, CommitDocs: r.CommitDocs,
@@ -54,6 +55,19 @@ func mapStoreError(err error) error {
 		return apperr.Internal(err)
 	}
 }
+
+func readyRepo(ctx context.Context, s *store.Store, id int64) (*store.Repo, error) {
+	r, err := s.GetRepo(ctx, id)
+	if err != nil {
+		return nil, mapStoreError(err)
+	}
+	if r.CloneStatus != store.CloneReady {
+		return nil, apperr.Conflict("repo_not_ready", "仓库克隆完成后才能切换分支")
+	}
+	return r, nil
+}
+
+func gitError(err error) error { return apperr.Conflict("git_failed", err.Error()) }
 
 func cleanCommands(cmds ...*string) error {
 	for _, c := range cmds {

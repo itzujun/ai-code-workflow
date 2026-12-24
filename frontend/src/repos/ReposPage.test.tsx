@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ConfigProvider } from 'antd';
+import { App as AntdApp, ConfigProvider } from 'antd';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { Repo } from './api';
 import { ReposPage } from './ReposPage';
@@ -12,6 +12,7 @@ const base: Repo = {
   canonical_url: 'github.com/acme/web',
   kind: 'backend',
   default_branch: 'main',
+  current_branch: 'main',
   local_path: '/x',
   clone_status: 'ready',
   clone_error: '',
@@ -35,13 +36,18 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 
-function renderPage(repos: Repo[], onWrite: () => Response = () => json(base)) {
-  fetchMock.mockImplementation(async (_, init) => (init?.method === 'GET' ? json({ items: repos }) : onWrite()));
+function renderPage(repos: Repo[], onWrite: () => Response = () => json(base), canManage = true) {
+  fetchMock.mockImplementation(async (url, init) => {
+    if (init?.method !== 'GET') return onWrite();
+    return String(url).endsWith('/branches')
+      ? json({ current: 'main', default: 'main', items: ['feat/v1.0', 'main'] })
+      : json({ items: repos });
+  });
   render(
     <ConfigProvider button={{ autoInsertSpace: false }}>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ReposPage />
-      </QueryClientProvider>
+      <AntdApp><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ReposPage canManage={canManage} />
+      </QueryClientProvider></AntdApp>
     </ConfigProvider>,
   );
 }
@@ -80,4 +86,37 @@ test('建议值只填充空白命令', async () => {
     risk_rules: ['auth'],
     commit_docs: true,
   });
+});
+
+test('切换到已有分支', async () => {
+  renderPage([base]);
+  await userEvent.click(await screen.findByRole('button', { name: '切换分支' }));
+  await userEvent.click(await screen.findByRole('combobox', { name: '切换到' }));
+  await userEvent.click(await screen.findByTitle('feat/v1.0'));
+  await userEvent.click(screen.getByRole('button', { name: '切换' }));
+  await waitFor(() => expect(callsOf('PUT')).toHaveLength(1));
+  expect(callsOf('PUT')[0][0]).toBe('/api/repos/1/branch');
+  expect(JSON.parse(String(callsOf('PUT')[0][1]?.body))).toEqual({ branch: 'feat/v1.0' });
+});
+
+test('从指定分支新建并切换', async () => {
+  renderPage([base]);
+  await userEvent.click(await screen.findByRole('button', { name: '切换分支' }));
+  await userEvent.click(await screen.findByRole('radio', { name: '新建分支' }));
+  await userEvent.click(await screen.findByRole('combobox', { name: '从哪个分支新建' }));
+  await userEvent.click(await screen.findByTitle('feat/v1.0'));
+  await userEvent.type(screen.getByLabelText('新分支名'), 'main');
+  await userEvent.click(screen.getByRole('button', { name: '新建、推送并切换' }));
+  expect(await screen.findByText(/分支已经存在/)).toBeInTheDocument();
+  await userEvent.clear(screen.getByLabelText('新分支名'));
+  await userEvent.type(screen.getByLabelText('新分支名'), 'feat/x');
+  await userEvent.click(screen.getByRole('button', { name: '新建、推送并切换' }));
+  await waitFor(() => expect(callsOf('PUT')).toHaveLength(1));
+  expect(JSON.parse(String(callsOf('PUT')[0][1]?.body))).toEqual({ branch: 'feat/x', from: 'feat/v1.0' });
+});
+
+test('成员只能查看仓库', async () => {
+  renderPage([base], undefined, false);
+  expect(await screen.findByText('acme/web')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /添加仓库|配置|切换分支/ })).not.toBeInTheDocument();
 });

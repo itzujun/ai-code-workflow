@@ -3,13 +3,45 @@
 
 package types
 
+type AuthStatusResp struct {
+	Initialized bool  `json:"initialized"`
+	User        *User `json:"user"`
+}
+
+type BranchesResp struct {
+	Current string   `json:"current"`
+	Default string   `json:"default"`
+	Items   []string `json:"items"`
+}
+
+type ChangePasswordReq struct {
+	OldPassword string `json:"old_password"`
+	NewPassword string `json:"new_password"`
+}
+
 type CreateRepoReq struct {
 	GitUrl string `json:"git_url"`
 	Kind   string `json:"kind,options=frontend|backend|fullstack"`
 }
 
+type CreateUserReq struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Password    string `json:"password"`
+	Role        string `json:"role,options=admin|member"`
+}
+
 type ListReposResp struct {
 	Items []Repo `json:"items"`
+}
+
+type ListUsersResp struct {
+	Items []User `json:"items"`
+}
+
+type LoginReq struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
 }
 
 type Repo struct {
@@ -18,6 +50,7 @@ type Repo struct {
 	CanonicalUrl  string            `json:"canonical_url"`
 	Kind          string            `json:"kind"`
 	DefaultBranch string            `json:"default_branch"`
+	CurrentBranch string            `json:"current_branch"`
 	LocalPath     string            `json:"local_path"`
 	CloneStatus   string            `json:"clone_status"`
 	CloneError    string            `json:"clone_error"`
@@ -36,11 +69,28 @@ type RepoIdReq struct {
 	Id int64 `path:"id"`
 }
 
+type ResetPasswordReq struct {
+	Id       int64  `path:"id"`
+	Password string `json:"password"`
+}
+
+type SetupReq struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Password    string `json:"password"`
+}
+
 type SuggestedCommands struct {
 	BuildCmd string `json:"build_cmd"`
 	LintCmd  string `json:"lint_cmd"`
 	TestCmd  string `json:"test_cmd"`
 	ScanCmd  string `json:"scan_cmd"`
+}
+
+type SwitchBranchReq struct {
+	Id     int64  `path:"id"`
+	Branch string `json:"branch"`
+	From   string `json:"from,optional"` // 不为空时，从该分支新建 branch 并推送
 }
 
 type UpdateRepoReq struct {
@@ -52,4 +102,20 @@ type UpdateRepoReq struct {
 	ScanCmd    string   `json:"scan_cmd"`
 	RiskRules  []string `json:"risk_rules"`
 	CommitDocs bool     `json:"commit_docs"`
+}
+
+type UpdateUserReq struct {
+	Id          int64  `path:"id"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role,options=admin|member"`
+	Disabled    bool   `json:"disabled"`
+}
+
+type User struct {
+	Id          int64  `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role"`
+	Disabled    bool   `json:"disabled"`
+	CreatedAt   string `json:"created_at"`
 }

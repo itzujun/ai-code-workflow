@@ -5,8 +5,11 @@ package handler
 
 import (
 	"net/http"
+	"time"
 
+	auth "github.com/itzujun/ai-code-workflow/backend/internal/handler/auth"
 	repo "github.com/itzujun/ai-code-workflow/backend/internal/handler/repo"
+	user "github.com/itzujun/ai-code-workflow/backend/internal/handler/user"
 	"github.com/itzujun/ai-code-workflow/backend/internal/svc"
 
 	"github.com/zeromicro/go-zero/rest"
@@ -16,26 +19,127 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 	server.AddRoutes(
 		[]rest.Route{
 			{
+				Method:  http.MethodPost,
+				Path:    "/login",
+				Handler: auth.LoginHandler(serverCtx),
+			},
+			{
+				Method:  http.MethodPost,
+				Path:    "/logout",
+				Handler: auth.LogoutHandler(serverCtx),
+			},
+			{
+				Method:  http.MethodPost,
+				Path:    "/setup",
+				Handler: auth.SetupHandler(serverCtx),
+			},
+			{
 				Method:  http.MethodGet,
-				Path:    "/repos",
-				Handler: repo.ListReposHandler(serverCtx),
-			},
-			{
-				Method:  http.MethodPost,
-				Path:    "/repos",
-				Handler: repo.CreateRepoHandler(serverCtx),
-			},
-			{
-				Method:  http.MethodPut,
-				Path:    "/repos/:id",
-				Handler: repo.UpdateRepoHandler(serverCtx),
-			},
-			{
-				Method:  http.MethodPost,
-				Path:    "/repos/:id/clone",
-				Handler: repo.CloneRepoHandler(serverCtx),
+				Path:    "/status",
+				Handler: auth.AuthStatusHandler(serverCtx),
 			},
 		},
+		rest.WithPrefix("/api/auth"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
+				{
+					Method:  http.MethodPut,
+					Path:    "/password",
+					Handler: auth.ChangePasswordHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api/auth"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/repos",
+					Handler: repo.ListReposHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth, serverCtx.AdminOnly},
+			[]rest.Route{
+				{
+					Method:  http.MethodPost,
+					Path:    "/repos",
+					Handler: repo.CreateRepoHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/repos/:id",
+					Handler: repo.UpdateRepoHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/repos/:id/clone",
+					Handler: repo.CloneRepoHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth, serverCtx.AdminOnly},
+			[]rest.Route{
+				{
+					Method:  http.MethodPut,
+					Path:    "/repos/:id/branch",
+					Handler: repo.SwitchBranchHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/repos/:id/branches",
+					Handler: repo.ListBranchesHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api"),
+		rest.WithTimeout(60000*time.Millisecond),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth, serverCtx.AdminOnly},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/users",
+					Handler: user.ListUsersHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/users",
+					Handler: user.CreateUserHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/users/:id",
+					Handler: user.UpdateUserHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/users/:id/password",
+					Handler: user.ResetPasswordHandler(serverCtx),
+				},
+			}...,
+		),
 		rest.WithPrefix("/api"),
 	)
 }

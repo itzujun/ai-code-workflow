@@ -21,6 +21,7 @@ export interface Repo extends RepoSettings {
   git_url: string;
   canonical_url: string;
   default_branch: string;
+  current_branch: string;
   local_path: string;
   clone_status: CloneStatus;
   clone_error: string;
@@ -36,3 +37,8 @@ export const listRepos = () => request<{ items: Repo[] }>('GET', '/repos').then(
 export const createRepo = (v: { git_url: string; kind: RepoKind }) => request<Repo>('POST', '/repos', v);
 export const updateRepo = (id: number, v: RepoSettings) => request<Repo>('PUT', `/repos/${id}`, v);
 export const cloneRepo = (id: number) => request<Repo>('POST', `/repos/${id}/clone`);
+export const listBranches = (id: number) =>
+  request<{ current: string; default: string; items: string[] }>('GET', `/repos/${id}/branches`);
+/** 传入 from 时，从该分支新建 branch，推送到远程后再切换。 */
+export const switchBranch = (id: number, branch: string, from?: string) =>
+  request<Repo>('PUT', `/repos/${id}/branch`, { branch, from });

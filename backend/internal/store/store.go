@@ -32,6 +32,7 @@ type Repo struct {
 	CanonicalUrl  string    `db:"canonical_url"`
 	Kind          string    `db:"kind"`
 	DefaultBranch string    `db:"default_branch"`
+	CurrentBranch string    `db:"current_branch"`
 	LocalPath     string    `db:"local_path"`
 	CloneStatus   string    `db:"clone_status"`
 	CloneError    string    `db:"clone_error"`
@@ -45,7 +46,7 @@ type Repo struct {
 	UpdatedAt     time.Time `db:"updated_at"`
 }
 
-const repoCols = `id, git_url, canonical_url, kind, default_branch, local_path, clone_status,
+const repoCols = `id, git_url, canonical_url, kind, default_branch, current_branch, local_path, clone_status,
 	clone_error, build_cmd, lint_cmd, test_cmd, scan_cmd, risk_rules, commit_docs, created_at, updated_at`
 
 type Job struct {
@@ -112,6 +113,11 @@ func (s *Store) UpdateRepo(ctx context.Context, id int64, v RepoSettings) (*Repo
 		id, v.Kind, v.BuildCmd, v.LintCmd, v.TestCmd, v.ScanCmd, rules, v.CommitDocs)
 }
 
+func (s *Store) SetCurrentBranch(ctx context.Context, id int64, branch string) (*Repo, error) {
+	return queryRepo(ctx, s.conn, ErrNotFound, `UPDATE repos SET current_branch = $2, updated_at = now()
+		WHERE id = $1 RETURNING `+repoCols, id, branch)
+}
+
 // RetryClone 只允许重试失败或空的仓库，其他状态返回 ErrState。
 func (s *Store) RetryClone(ctx context.Context, id int64) (*Repo, error) {
 	if _, err := s.GetRepo(ctx, id); err != nil {
@@ -167,7 +173,8 @@ func (s *Store) FinishClone(ctx context.Context, job *Job, status, branch, errMs
 			job.Id, jobStatus, errMsg); err != nil {
 			return err
 		}
-		_, err := tx.ExecCtx(ctx, `UPDATE repos SET clone_status = $2, default_branch = $3, clone_error = $4,
+		_, err := tx.ExecCtx(ctx, `UPDATE repos SET clone_status = $2, default_branch = $3,
+			current_branch = $3, clone_error = $4,
 			updated_at = now() WHERE id = $1`, job.RepoId, status, branch, errMsg)
 		return err
 	})

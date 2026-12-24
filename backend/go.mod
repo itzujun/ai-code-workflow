@@ -5,6 +5,7 @@ go 1.26.4
 require (
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/zeromicro/go-zero v1.11.0
+	golang.org/x/crypto v0.58.0
 )
 
 require (

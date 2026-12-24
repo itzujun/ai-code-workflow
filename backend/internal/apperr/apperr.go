@@ -18,8 +18,12 @@ type Error struct {
 func (e *Error) Error() string { return e.Message }
 
 func BadRequest(code, msg string) error { return &Error{http.StatusBadRequest, code, msg} }
-func NotFound(code, msg string) error   { return &Error{http.StatusNotFound, code, msg} }
-func Conflict(code, msg string) error   { return &Error{http.StatusConflict, code, msg} }
+func Unauthorized(code, msg string) error {
+	return &Error{http.StatusUnauthorized, code, msg}
+}
+func Forbidden(code, msg string) error { return &Error{http.StatusForbidden, code, msg} }
+func NotFound(code, msg string) error  { return &Error{http.StatusNotFound, code, msg} }
+func Conflict(code, msg string) error  { return &Error{http.StatusConflict, code, msg} }
 
 type Body struct {
 	Code    string `json:"code"`

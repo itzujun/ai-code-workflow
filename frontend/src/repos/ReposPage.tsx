@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { AddRepoModal } from './AddRepoModal';
 import { cloneRepo, kindLabels, listRepos, type CloneStatus, type Repo } from './api';
 import { RepoSettingsDrawer } from './RepoSettingsDrawer';
+import { SwitchBranchModal } from './SwitchBranchModal';
 
 const statusView: Record<CloneStatus, { label: string; color: string }> = {
   pending: { label: '等待克隆', color: 'default' },
@@ -16,9 +17,10 @@ const statusView: Record<CloneStatus, { label: string; color: string }> = {
 
 const isActive = (r: Repo) => r.clone_status === 'pending' || r.clone_status === 'cloning';
 
-export function ReposPage() {
+export function ReposPage({ canManage }: { canManage: boolean }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Repo | null>(null);
+  const [switching, setSwitching] = useState<Repo | null>(null);
   const client = useQueryClient();
   const repos = useQuery({
     queryKey: ['repos'],
@@ -37,9 +39,11 @@ export function ReposPage() {
         <Typography.Title level={3} style={{ margin: 0 }}>
           仓库管理
         </Typography.Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>
-          添加仓库
-        </Button>
+        {canManage && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>
+            添加仓库
+          </Button>
+        )}
       </Flex>
       {error && <Alert type="error" showIcon title={error.message} />}
       <Table<Repo>
@@ -47,8 +51,8 @@ export function ReposPage() {
         dataSource={repos.data}
         loading={repos.isPending}
         pagination={false}
-        scroll={{ x: 800 }}
-        locale={{ emptyText: <Empty description="还没有仓库，先添加一个" /> }}
+        scroll={{ x: 960 }}
+        locale={{ emptyText: <Empty description={canManage ? '还没有仓库，先添加一个' : '还没有仓库，请联系管理员添加'} /> }}
         columns={[
           {
             title: '仓库',
@@ -63,7 +67,11 @@ export function ReposPage() {
             ),
           },
           { title: '类型', width: 80, render: (_, r) => kindLabels[r.kind] },
-          { title: '默认分支', width: 120, render: (_, r) => r.default_branch || '-' },
+          {
+            title: '当前分支',
+            width: 200,
+            render: (_, r) => r.current_branch || '-',
+          },
           {
             title: '状态',
             width: 280,
@@ -86,12 +94,18 @@ export function ReposPage() {
           },
           {
             title: '操作',
-            width: 160,
+            width: 200,
+            hidden: !canManage,
             render: (_, r) => (
               <Space>
                 <Button size="small" onClick={() => setEditing(r)}>
                   配置
                 </Button>
+                {r.clone_status === 'ready' && (
+                  <Button size="small" onClick={() => setSwitching(r)}>
+                    切换分支
+                  </Button>
+                )}
                 {(r.clone_status === 'failed' || r.clone_status === 'empty') && (
                   <Button
                     size="small"
@@ -108,6 +122,7 @@ export function ReposPage() {
       />
       <AddRepoModal open={adding} onClose={() => setAdding(false)} />
       {editing && <RepoSettingsDrawer key={editing.id} repo={editing} onClose={() => setEditing(null)} />}
+      {switching && <SwitchBranchModal repo={switching} onClose={() => setSwitching(null)} />}
     </Flex>
   );
 }

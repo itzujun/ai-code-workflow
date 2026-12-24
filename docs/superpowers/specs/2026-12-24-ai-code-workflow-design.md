@@ -10,12 +10,12 @@
 **原则：后端状态机决定流程能否前进，AI 只在单个阶段内工作。需要哪些人工确认由风险等级决定，AI 不能降低等级；合并在任何等级下都必须人工操作。**
 
 v1.0 包含：
-- 本机单人使用，全流程跑通一个仓库
+- 本机运行，支持账号登录和两种角色，全流程跑通一个仓库
 - 附件输入，PRD、TD 和自测用例的输出、修改、版本记录与下载
 - lint、测试、安全扫描、自动修复、AI 复审、PR、人工审核、合并
 - 按风险等级控制自动化程度
 
-v1.0 不包含：生产部署、对外部已有 PR 的独立初审（v1.1）、账号与权限、多仓库同时编码（v1.1）、通知与统计（v1.2）、Redis、微服务拆分、GitHub 以外的代码托管平台。
+v1.0 不包含：生产部署、对外部已有 PR 的独立初审（v1.1）、按项目划分的细粒度权限、多仓库同时编码（v1.1）、通知与统计（v1.2）、Redis、微服务拆分、GitHub 以外的代码托管平台。
 
 成功标准：对一个已配置检查命令的 GitHub 仓库，从带附件的需求开始，不离开平台即可得到 PRD、TD 和一个已合并的 PR。
 
@@ -60,7 +60,7 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 
 其他规则：
 - 编译、检查或 AI 复审不通过时回到 `coding` 修复，随后重新执行全部检查，即回归。各项共用计数，自动修复次数上限由风险等级决定，超过后进入 `blocked`。
-- 编码前先在默认分支上执行一遍检查作为基线。基线本身失败时进入 `blocked` 并说明原因，避免让 AI 修复与需求无关的旧问题。
+- 编码前先在基准分支上执行一遍检查作为基线。基线本身失败时进入 `blocked` 并说明原因，避免让 AI 修复与需求无关的旧问题。
 - 审核要求修改时，带着意见回到 `coding`，修复计数清零，完成后更新原 PR。
 - `blocked` 记录出错阶段，用户可从该阶段重试，计数清零。
 - 除 `merging`、`done` 外都可取消，取消后为终态 `cancelled`。取消会终止子进程组并保留分支；已有 PR 不自动关闭。
@@ -116,7 +116,9 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 - 地址规范化后去重，HTTPS 与 SSH 指向同一仓库时只克隆一次。
 - 拒绝带凭据的地址，认证使用本机的 git 和 `gh` 登录。
 - 空仓库标记为不可用，提示先创建初始提交。
-- 每个需求使用独立分支 `ai/req-<id>` 和独立 worktree，编码前从最新的默认分支创建。
+- 仓库页面可以切换**当前分支**：选择已有的远程分支，或指定来源分支新建一个。新建的分支会推送到 GitHub，不会覆盖已有分支。它是新需求的默认基准分支，也决定检查命令建议值读取哪个分支的文件。
+- 新建需求时在平台中指定**基准分支**，默认取仓库的当前分支；它是代码的起点，也是 PR 的目标分支。确认 TD 后锁定，仓库之后切换分支不影响已有需求。
+- 每个需求使用独立的**工作分支**和 worktree，编码前从基准分支的最新提交创建。工作分支默认为 `ai/req-<id>`，新建需求时可以修改，但不能与远程已有分支重名。AI 不直接修改基准分支。
 - 编译、lint、测试和安全扫描命令由用户在仓库页面填写，平台按项目语言给出建议值。
 - 测试命令必填，否则不能进入编码；L3 任务还要求配置安全扫描。未配置的项目在结果中显示为“未执行”，不显示为通过。
 
@@ -160,9 +162,11 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 
 | 表 | 主要字段 |
 |---|---|
-| `repos` | `git_url`、`canonical_url`（唯一）、`kind`、`default_branch`、`local_path`、`clone_status`、`clone_error`、`build_cmd`、`lint_cmd`、`test_cmd`、`scan_cmd`、`risk_rules`、`commit_docs` |
+| `repos` | `git_url`、`canonical_url`（唯一）、`kind`、`default_branch`、`current_branch`、`local_path`、`clone_status`、`clone_error`、`build_cmd`、`lint_cmd`、`test_cmd`、`scan_cmd`、`risk_rules`、`commit_docs` |
+| `users` | `username`（唯一）、`display_name`、`password_hash`、`role`（admin/member）、`disabled` |
+| `sessions` | `token_hash`、`user_id`、`expires_at` |
 | `requirements` | `title`、`description`、`source_issue_url`、`task_type`、`risk_level`、`risk_reason`、`status`、`blocked_stage`、`fix_rounds` |
-| `requirement_repos` | `requirement_id`、`repo_id`、`is_target`、`branch`、`worktree_path`、`head_sha`、`pr_number`、`pr_url`、`pr_status` |
+| `requirement_repos` | `requirement_id`、`repo_id`、`is_target`、`base_branch`、`branch`、`worktree_path`、`head_sha`、`pr_number`、`pr_url`、`pr_status` |
 | `attachments` | `requirement_id`、`message_id`（可空）、`filename`、`mime`、`size`、`sha256`、`storage_path`、`extracted_path`、`status`、`error` |
 | `documents` | `requirement_id`、`type`（prd/td）、`version`、`content`、`source`（ai/user）、`based_on_id`（TD 对应的 PRD）、`confirmed_at` |
 | `messages` | `requirement_id`、`stage`、`role`、`content` |
@@ -181,6 +185,9 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 |---|---|
 | `GET/POST /api/repos`，`PUT /api/repos/:id` | 查看、添加、配置仓库 |
 | `POST /api/repos/:id/clone` | 重试克隆 |
+| `GET /api/repos/:id/branches`，`PUT /api/repos/:id/branch` | 查看远程分支、切换当前分支 |
+| `/api/auth/*` | 创建首个管理员、登录、退出、修改密码 |
+| `GET/POST /api/users`，`PUT /api/users/:id`，`POST /api/users/:id/password` | 用户管理，仅管理员 |
 | `GET/POST /api/requirements`，`GET /api/requirements/:id` | 需求列表、新建（可附带 Issue 地址）、详情 |
 | `PUT /api/requirements/:id/risk` | 调整风险等级，降低时必须填写原因 |
 | `POST /api/requirements/:id/repos` | 关联仓库或指定编码仓库 |
@@ -245,6 +252,9 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 
 - **服务重启**：运行中的任务标记为失败，对应需求进入 `blocked`，由用户重试。
 - **重复执行**：重试 push、创建 PR、合并前先查询远程现状，已完成则直接采用结果。
+- **账号**：首次使用时创建管理员。密码用 bcrypt 保存；会话保存在数据库，Cookie 为 HttpOnly 和 SameSite=Strict，7 天过期。修改密码或停用账号会使相关会话失效。用户只能停用，不能删除，以保留操作记录；至少保留一个可用的管理员。
+- **角色**：管理员管理用户和仓库；成员可以查看仓库，并在第 2 步后提交和处理需求。仓库检查命令会在本机执行，因此只允许管理员修改。
+- **操作人**：人工确认须记录具体用户，`approvals` 增加 `user_id`。所有用户共用本机的 git 和 GitHub 登录，PR 仍以该账号创建。
 - **本机访问**：只监听 `127.0.0.1`，并校验 `Host` 和 `Origin`，防止其他网页调用本地接口。
 - **敏感信息**：日志入库前隐藏常见 token 格式；检查命令使用精简的环境变量，不传入数据库连接信息。
 - **隔离限制**：worktree 不是安全沙箱，检查命令会以当前用户权限运行仓库代码，只应添加可信仓库。
@@ -252,9 +262,10 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 
 ## 11. 页面
 
-1. **需求看板**：按阶段展示；新建时填写标题、描述、任务类型、附件、Issue 和仓库地址，附件支持拖拽和粘贴截图。
+1. **需求看板**：按阶段展示；新建时填写标题、描述、任务类型、附件、Issue、仓库地址、基准分支和工作分支，附件支持拖拽和粘贴截图。
 2. **需求详情**：左侧为对话和执行日志，右侧切换 PRD、TD、自测用例、diff、检查结果和 PR，顶部为风险等级、进度与确认按钮。
-3. **仓库管理**：地址、克隆状态、检查命令、风险路径规则、是否提交文档。
+3. **仓库管理**：地址、克隆状态、当前分支、检查命令、风险路径规则、是否提交文档。
+4. **用户管理**：添加、编辑、停用用户和重置密码，仅管理员可见。
 
 ## 12. 测试
 
