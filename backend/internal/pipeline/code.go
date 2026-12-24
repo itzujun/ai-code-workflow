@@ -205,13 +205,17 @@ func (c *coding) write(ctx context.Context, msgs []store.Message, failure string
 	if err != nil {
 		return "", err
 	}
+	pending, err := gitops.ChangedFiles(ctx, c.dir)
+	if err != nil {
+		return "", err
+	}
 	stage := store.StageCode
 	if failure != "" {
 		stage = store.UsageFix
 	}
 	raw, err := c.callAI(ctx, c.job, stage, agent.Request{
 		Dir: c.dir, Write: true, System: codeSystemPrompt, Schema: codeSchema,
-		Prompt: buildCodePrompt(c, files, msgs, failure),
+		Prompt: buildCodePrompt(c, files, pending, msgs, failure), Check: c.selfCheck,
 	}, c.progress)
 	if err != nil {
 		return "", err
@@ -330,19 +334,14 @@ func (c *coding) check(ctx context.Context, round int) (string, error) {
 			CommitSha: c.head, Output: missing}); err != nil {
 			return "", err
 		}
-		failure += "\n\n[自测用例] 没有通过：\n" + missing
+		failure += "\n\n" + casesFailure + " 没有通过：\n" + missing
 	}
 	return strings.TrimSpace(failure), nil
 }
 
 func (c *coding) runChecks(ctx context.Context, round int, baseline bool) (string, error) {
 	var failures []string
-	for _, k := range []struct{ kind, cmd string }{
-		{"build", c.repo.BuildCmd}, {"lint", c.repo.LintCmd}, {"test", c.repo.TestCmd}, {"scan", c.repo.ScanCmd},
-	} {
-		if k.cmd == "" {
-			continue
-		}
+	for _, k := range c.checkCommands() {
 		failure, err := c.runCommand(ctx, k.kind, k.cmd, round, baseline)
 		if err != nil {
 			return "", err
@@ -357,6 +356,9 @@ func (c *coding) runChecks(ctx context.Context, round int, baseline bool) (strin
 	// 改动都已提交，清除检查命令留下的文件，避免混入后续提交。
 	return strings.Join(failures, "\n\n"), gitops.DiscardChanges(ctx, c.dir)
 }
+
+// casesFailure 标记用例缺少对应测试的失败。
+const casesFailure = "[自测用例]"
 
 var kindNames = map[string]string{"format": "整理", "build": "编译", "lint": "Lint", "test": "测试", "scan": "安全扫描"}
 
@@ -378,11 +380,10 @@ func (c *coding) runCommand(ctx context.Context, kind, command string, round int
 	if res.Passed {
 		return "", nil
 	}
-	if res.NotFound {
-		// 修改代码解决不了命令配置的问题，直接停止。
-		return "", fmt.Errorf("%s命令无法执行：%s\n系统中找不到其中的命令，请检查拼写或是否已安装。在“仓库管理 → 配置”中修改并保存后，再点击继续", kindNames[kind], command)
+	if err := configProblem(kind, command, res); err != nil {
+		return "", err
 	}
-	return fmt.Sprintf("[%s] 命令 %s 没有通过，输出：\n%s", kindNames[kind], command, res.Output), nil
+	return failureText(kind, command, res), nil
 }
 
 // missingTests 确认每个自动用例对应的测试确实存在。

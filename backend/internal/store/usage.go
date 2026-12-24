@@ -40,6 +40,14 @@ func (s *Store) SaveUsage(ctx context.Context, id, jobID int64, model string, u 
 	return id, err
 }
 
+// JobTokens 返回一次执行已使用的 token 总数。
+func (s *Store) JobTokens(ctx context.Context, jobID int64) (int64, error) {
+	var n int64
+	err := s.conn.QueryRowCtx(ctx, &n, `SELECT COALESCE(sum(input_tokens + cache_read_tokens + cache_write_tokens + output_tokens), 0)::bigint
+		FROM ai_usage WHERE job_id = $1`, jobID)
+	return n, err
+}
+
 // RequirementUsage 按步骤合计需求的用量。
 func (s *Store) RequirementUsage(ctx context.Context, reqID int64) ([]Usage, error) {
 	var items []Usage

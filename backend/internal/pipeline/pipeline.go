@@ -40,6 +40,7 @@ type Pipeline struct {
 type Options struct {
 	WorktreesDir            string
 	AITimeout, CheckTimeout time.Duration // 单次 AI 执行、单条检查命令的超时时间
+	MaxTokens               int64         // 每次执行最多使用的 token，0 表示不限制
 	PollInterval            time.Duration // 等待 CI 时的查询间隔
 	Forge                   forge.Forge
 	Tracker                 proc.Tracker
@@ -81,18 +82,45 @@ func (o Options) worktree(reqID int64) string {
 	return filepath.Join(o.WorktreesDir, fmt.Sprintf("req-%d", reqID))
 }
 
-// callAI 执行一次 AI 任务并记录用量，把超时转换为可读的错误。
+// callAI 执行一次 AI 任务并记录用量，把超时和用量超限转换为可读的错误。
 func (p *Pipeline) callAI(ctx context.Context, job *store.Job, stage string, in agent.Request, progress func(string)) (json.RawMessage, error) {
-	aiCtx, cancel := context.WithTimeout(ctx, p.opts.AITimeout)
-	defer cancel()
+	used, err := p.store.JobTokens(ctx, job.Id)
+	if err != nil {
+		return nil, err
+	}
+	limit := p.opts.MaxTokens
+	if limit > 0 && used >= limit {
+		return nil, tokenLimitError(used, limit)
+	}
+	timeoutCtx, cancelTimeout := context.WithTimeout(ctx, p.opts.AITimeout)
+	defer cancelTimeout()
+	aiCtx, cancel := context.WithCancelCause(timeoutCtx)
+	defer cancel(nil)
 	record := p.usageRecorder(ctx, job, stage)
-	in.OnUsage = record
+	in.OnUsage = func(u agent.Usage) {
+		record(u)
+		if total := used + u.Total(); limit > 0 && total >= limit {
+			cancel(tokenLimitError(total, limit))
+		}
+	}
 	raw, usage, err := p.runner.Run(aiCtx, in, progress)
 	record(usage)
-	if err != nil && ctx.Err() == nil && aiCtx.Err() != nil {
+	if limitErr := (*limitError)(nil); err != nil && ctx.Err() == nil && errors.As(context.Cause(aiCtx), &limitErr) {
+		return nil, limitErr
+	}
+	if err != nil && ctx.Err() == nil && timeoutCtx.Err() != nil {
 		return nil, fmt.Errorf("AI 执行超过 %s，已终止", p.opts.AITimeout)
 	}
 	return raw, err
+}
+
+type limitError struct{ msg string }
+
+func (e *limitError) Error() string { return e.msg }
+
+func tokenLimitError(used, limit int64) error {
+	return &limitError{fmt.Sprintf("本次执行已使用 %d 万 token，达到上限 %d 万，已暂停，已写的改动会保留。请先查看执行日志：方向正确就点击继续，否则在对话中说明该怎么改。上限在后端配置文件的 AI.MaxTokens 中设置",
+		used/10000, limit/10000)}
 }
 
 // usageRecorder 返回保存一次调用用量的函数，可以多次调用，后一次覆盖前一次。

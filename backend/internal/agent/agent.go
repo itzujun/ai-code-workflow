@@ -26,6 +26,8 @@ type Request struct {
 	Prompt string
 	Schema string // 返回值的 JSON Schema
 	Write  bool   // 是否允许修改 Dir 中的文件
+	// Check 供 AI 在编写过程中运行检查，返回给 AI 看的结果；为空时不提供
+	Check func(context.Context) string
 	// OnUsage 在执行过程中报告到目前为止的累计用量，可以为空
 	OnUsage func(Usage)
 }
@@ -64,11 +66,20 @@ func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (j
 	if req.Write {
 		mode, tools = "acceptEdits", tools+",Edit,Write"
 	}
-	cmd := exec.CommandContext(ctx, c.Bin, "-p",
+	args := []string{"-p",
 		"--output-format", "stream-json", "--verbose",
 		"--restricted", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
 		"--permission-mode", mode, "--tools", tools,
-		"--append-system-prompt", req.System+narrationPrompt, "--json-schema", req.Schema)
+		"--append-system-prompt", req.System + narrationPrompt, "--json-schema", req.Schema}
+	if req.Check != nil {
+		config, stop, err := serveCheck(ctx, req.Check)
+		if err != nil {
+			return nil, Usage{}, fmt.Errorf("无法启动检查工具：%w", err)
+		}
+		defer stop()
+		args = append(args, "--mcp-config", config, "--allowedTools", CheckToolName)
+	}
+	cmd := exec.CommandContext(ctx, c.Bin, args...)
 	cmd.Dir = req.Dir
 	cmd.Env = c.env(key)
 	cmd.Stdin = strings.NewReader(req.Prompt)
@@ -115,7 +126,11 @@ func (c *Claude) env(key string) []string {
 			env = append(env, k+"="+v)
 		}
 	}
+	// 检查工具在本机，不能经过代理
+	noProxy := strings.Trim(os.Getenv("NO_PROXY")+","+os.Getenv("no_proxy")+",127.0.0.1", ",")
 	return append(env,
+		"NO_PROXY="+noProxy, "no_proxy="+noProxy,
+		"MCP_TOOL_TIMEOUT=3600000", // 检查命令有自己的超时时间
 		"CLAUDE_CONFIG_DIR="+c.ConfigDir,
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 		"ANTHROPIC_BASE_URL="+c.BaseURL,

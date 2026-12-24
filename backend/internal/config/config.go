@@ -23,6 +23,8 @@ type AIConf struct {
 	BaseURL string        `json:",default=https://api.deepseek.com/anthropic"`
 	Model   string        `json:",default=deepseek-flash"`
 	Timeout time.Duration `json:",default=30m"`
+	// 每次执行最多使用的 token（包含缓存命中），达到后暂停等用户决定；0 表示不限制
+	MaxTokens int64 `json:",default=5000000,range=[0:]"`
 }
 
 type WorkerConf struct {

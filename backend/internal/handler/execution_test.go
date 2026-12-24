@@ -1,12 +1,14 @@
 package handler_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/itzujun/ai-code-workflow/backend/internal/agent"
 	"github.com/itzujun/ai-code-workflow/backend/internal/store"
 	"github.com/itzujun/ai-code-workflow/backend/internal/types"
 )
@@ -138,7 +140,7 @@ func TestBaselineFailureStopsBeforeAI(t *testing.T) {
 func TestFixLimitAndRetryWithoutAI(t *testing.T) {
 	flag := filepath.Join(t.TempDir(), "ok")
 	bad := edit("feature.txt", "bad")
-	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: `[ ! -f feature.txt ] || [ -f ` + flag + ` ]`}, bad, edit("feature.txt", "b1"), edit("feature.txt", "b2"), edit("feature.txt", "b3"))
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: `[ ! -f feature.txt ] || [ -f ` + flag + ` ] || { echo missing; exit 1; }`}, bad, edit("feature.txt", "b1"), edit("feature.txt", "b2"), edit("feature.txt", "b3"))
 	d := api.waitJob("failed")
 	if !strings.Contains(d.Job.Error, "3 轮") || d.Requirement.Status != "coding" {
 		t.Fatalf("%q %s", d.Job.Error, d.Requirement.Status)
@@ -189,7 +191,7 @@ func TestMisspelledCommandIsExplained(t *testing.T) {
 }
 
 func TestRetryFormatsBeforeCallingAI(t *testing.T) {
-	cfg := store.RepoSettings{Kind: "backend", TestCmd: `[ ! -f feature.txt ] || grep -q good feature.txt`, RiskRules: []string{"feature"}}
+	cfg := store.RepoSettings{Kind: "backend", TestCmd: `[ ! -f feature.txt ] || grep -q good feature.txt || { echo want good; exit 1; }`, RiskRules: []string{"feature"}}
 	api, f, s := startCoding(t, cfg, edit("feature.txt", "bad"))
 	if d := api.waitJob("failed"); d.Estimate != nil {
 		t.Fatalf("estimate for a finished job %+v", d.Estimate)
@@ -216,5 +218,58 @@ func TestRetryFormatsBeforeCallingAI(t *testing.T) {
 	api.want(200, "POST", "/api/requirements/1/messages", `{"content":"换个写法"}`)
 	if e := api.waitJob("running").Estimate; e == nil || e.Samples != 1 || e.MaxMs <= 0 || e.LimitMs <= 0 {
 		t.Fatalf("estimate %+v", e)
+	}
+}
+
+func TestAIRunsChecksBeforeFinishing(t *testing.T) {
+	var results []string
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: testCmd, FormatCmd: "[ ! -f feature.txt ] || echo tidy > formatted.txt"},
+		func(ctx context.Context, req agent.Request) string {
+			edit("feature.txt", "bad")(req.Dir)
+			results = append(results, req.Check(ctx))
+			out := edit("feature.txt", "good")(req.Dir)
+			results = append(results, req.Check(ctx))
+			if _, err := os.Stat(filepath.Join(req.Dir, "junk.txt")); err == nil {
+				results = append(results, "检查产生的文件没有清除")
+			}
+			return out
+		})
+	d := api.waitJob("succeeded")
+	if len(results) != 2 || !strings.Contains(results[0], "want good") || results[1] != "全部检查通过。" {
+		t.Fatalf("check results %q", results)
+	}
+	if f.count() != 3 || len(d.CheckRuns) != 3 { // 不需要再开始一轮修复；自检不计入检查记录
+		t.Fatalf("AI calls %d, check runs %+v", f.count(), d.CheckRuns)
+	}
+	var diff types.DiffResp
+	if api.call("GET", "/api/requirements/1/diff", "", &diff); !strings.Contains(diff.Patch, "+good") || strings.Contains(diff.Patch, "junk.txt") {
+		t.Fatalf("patch %s", diff.Patch)
+	}
+}
+
+func TestTokenLimitPausesAndKeepsChanges(t *testing.T) {
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: testCmd}, func(ctx context.Context, req agent.Request) string {
+		edit("feature.txt", "half")(req.Dir)
+		req.OnUsage(agent.Usage{Model: "fake", CacheRead: 6_000_000})
+		<-ctx.Done()
+		return ""
+	}, edit("feature.txt", "good"))
+	d := api.waitJob("failed")
+	if !strings.Contains(d.Job.Error, "达到上限 500 万") {
+		t.Fatalf("error %q", d.Job.Error)
+	}
+	api.want(200, "POST", "/api/requirements/1/retry", "")
+	if d = api.waitJob("succeeded"); d.Requirement.Status != "reviewing" {
+		t.Fatalf("status %s", d.Requirement.Status)
+	}
+	if p := f.last().Prompt; !strings.Contains(p, "不要重写已完成的代码") || !strings.Contains(p, "feature.txt") {
+		t.Fatal("AI was not told about the interrupted changes")
+	}
+}
+
+func TestUnexplainedFailureIsNotSentToAI(t *testing.T) {
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: "true", LintCmd: `test -z "$(ls feature.txt 2>/dev/null)"`}, edit("feature.txt", "x"))
+	if d := api.waitJob("failed"); !strings.Contains(d.Job.Error, "没有说明原因") || f.count() != 3 {
+		t.Fatalf("error %q, AI calls %d", d.Job.Error, f.count())
 	}
 }

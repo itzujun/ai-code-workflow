@@ -221,6 +221,33 @@ func CommitAll(ctx context.Context, dir, message string) error {
 	return err
 }
 
+// StageAll 暂存全部改动，之后可以用 RestoreStaged 还原到此时的内容。
+func StageAll(ctx context.Context, dir string) error {
+	_, err := run(ctx, dir, "add", "-A")
+	return err
+}
+
+// RestoreStaged 把代码还原为暂存的内容，清除之后产生的改动和文件。
+func RestoreStaged(ctx context.Context, dir string) error {
+	if _, err := run(ctx, dir, "checkout-index", "--all", "--force"); err != nil {
+		return err
+	}
+	_, err := run(ctx, dir, "clean", "-fd")
+	return err
+}
+
+// ChangedFiles 返回未提交的文件，包括新文件。
+func ChangedFiles(ctx context.Context, dir string) ([]string, error) {
+	out, err := run(ctx, dir, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
+	var files []string
+	for _, line := range strings.Split(out, "\x00") {
+		if len(line) > 3 {
+			files = append(files, line[3:])
+		}
+	}
+	return files, err
+}
+
 // DiscardChanges 清除检查命令产生的改动和文件，保留被 .gitignore 忽略的依赖目录。
 // 只能在改动已全部提交后调用。
 func DiscardChanges(ctx context.Context, dir string) error {
