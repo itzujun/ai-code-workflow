@@ -3,7 +3,7 @@ import { formatMs } from './duration';
 import { UsageChart } from './UsageChart';
 
 export interface Usage {
-  stage: 'prd' | 'td' | 'code' | 'fix' | 'knowledge';
+  stage: 'prd' | 'td' | 'code' | 'fix' | 'review' | 'knowledge';
   calls: number;
   input_tokens: number; // 不含缓存
   cache_read_tokens: number;
@@ -14,7 +14,7 @@ export interface Usage {
 }
 
 export const stageNames: Record<Usage['stage'], string> = {
-  prd: '需求（PRD）', td: '技术方案与用例', code: '编码', fix: '自动修复', knowledge: '知识库',
+  prd: '需求（PRD）', td: '技术方案与用例', code: '编码', fix: '自动修复', review: 'AI 复审', knowledge: '知识库',
 };
 
 export const totalTokens = (items: Usage[]) =>

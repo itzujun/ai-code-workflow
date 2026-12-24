@@ -7,7 +7,10 @@ import { formatTime } from './timeline';
 const nextSteps: Record<string, string> = {
   generate_prd: '完成后需要你确认 PRD。',
   generate_td: '完成后需要你确认技术方案。',
-  code: '全部检查通过后，需要你评审代码。',
+  code: '全部检查通过后，会自动开始 AI 复审。',
+  review: '完成后需要你评审代码。',
+  pr: '完成后会显示 PR 链接。',
+  merge: '合并成功后，需求完成。',
 };
 
 interface Props {
@@ -47,7 +50,7 @@ export function ProgressPanel({ job, events, checkRuns, estimate }: Props) {
             <Typography.Text type={expected.late ? 'warning' : undefined}>{expected.text}</Typography.Text>
           </div>
         )}
-        {steps && <Steps size="small" current={steps.current} items={steps.titles.map((title) => ({ title }))} />}
+        {steps && steps.titles.length > 0 && <Steps size="small" current={steps.current} items={steps.titles.map((title) => ({ title }))} />}
         <Typography.Text type="secondary">
           {failed.length > 0 && `上次没有通过：${failed.map((k) => checkNames[k]).join('、')}。`}
           现在不需要你操作。{nextSteps[job.type]}

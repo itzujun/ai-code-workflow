@@ -23,7 +23,7 @@ test('合计包含缓存，并说明被中断的步骤', () => {
 test('柱状图可以排除缓存，刻度随之变化', async () => {
   render(<UsagePanel items={[usage]} />);
   expect(screen.getByRole('img', { name: '编码：输入（缓存命中） 20,000，输入 1,005，输出 300' })).toHaveTextContent('2.1 万');
-  expect(screen.getAllByText('无记录')).toHaveLength(3); // 四个处理节点始终显示
+  expect(screen.getAllByText('无记录')).toHaveLength(4); // 五个处理节点始终显示
   await userEvent.click(screen.getByText('不含缓存'));
   expect(screen.getByRole('img', { name: '编码：输入 1,005，输出 300' })).toHaveTextContent('1,305');
 });

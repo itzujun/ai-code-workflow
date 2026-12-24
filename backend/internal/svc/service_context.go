@@ -7,11 +7,14 @@ import (
 
 	"github.com/itzujun/ai-code-workflow/backend/internal/agent"
 	"github.com/itzujun/ai-code-workflow/backend/internal/config"
+	"github.com/itzujun/ai-code-workflow/backend/internal/forge"
 	"github.com/itzujun/ai-code-workflow/backend/internal/middleware"
 	"github.com/itzujun/ai-code-workflow/backend/internal/pipeline"
+	"github.com/itzujun/ai-code-workflow/backend/internal/proc"
 	"github.com/itzujun/ai-code-workflow/backend/internal/store"
 	"github.com/itzujun/ai-code-workflow/backend/internal/worker"
 	"github.com/itzujun/ai-code-workflow/backend/migrations"
+	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/postgres"
 	"github.com/zeromicro/go-zero/rest"
 )
@@ -43,21 +46,27 @@ func NewServiceContext(ctx context.Context, c config.Config) (*ServiceContext, e
 	if err := s.FailInterrupted(ctx); err != nil {
 		return nil, err
 	}
+	tracker := proc.Tracker{Dir: filepath.Join(dataDir, "run")}
+	if n := tracker.KillLeftovers(); n > 0 {
+		logx.Infof("已终止上次遗留的 %d 个进程", n)
+	}
 	runner := &agent.Claude{
-		Bin: c.AI.Bin, BaseURL: c.AI.BaseURL, Model: c.AI.Model,
+		Tracker: tracker,
+		Bin:     c.AI.Bin, BaseURL: c.AI.BaseURL, Model: c.AI.Model,
 		ConfigDir: filepath.Join(dataDir, "claude"),
 		APIKey:    func() string { return os.Getenv("DEEPSEEK_API_KEY") },
 	}
-	return New(c, s, runner, dataDir), nil
+	return New(c, s, runner, forge.GitHub{Bin: "gh"}, tracker, dataDir), nil
 }
 
 // New 组装依赖，不访问数据库。
-func New(c config.Config, s *store.Store, runner agent.Runner, dataDir string) *ServiceContext {
+func New(c config.Config, s *store.Store, runner agent.Runner, f forge.Forge, tracker proc.Tracker, dataDir string) *ServiceContext {
 	return &ServiceContext{
 		Config: c,
 		Store:  s,
 		Worker: worker.New(s, pipeline.New(s, runner, pipeline.Options{
 			WorktreesDir: filepath.Join(dataDir, "worktrees"), AITimeout: c.AI.Timeout, CheckTimeout: c.Worker.CheckTimeout,
+			PollInterval: c.Worker.PollInterval, Forge: f, Tracker: tracker,
 		}), worker.Options{
 			Concurrency: c.Worker.Concurrency, CloneTimeout: c.Worker.CloneTimeout,
 		}),

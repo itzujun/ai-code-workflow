@@ -42,17 +42,36 @@ type fakeRunner struct {
 	results []any // string、error，或修改代码后返回结果的函数
 	reqs    []agent.Request
 	stopped chan struct{}
+	reviews []string // 复审结果，没有预设时为没有问题
+	forge   fakeForge
 }
+
+// reviewResult 是预设的复审结果。
+type reviewResult string
 
 func (f *fakeRunner) push(v ...any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.results = append(f.results, v...)
+	for _, x := range v {
+		if r, ok := x.(reviewResult); ok {
+			f.reviews = append(f.reviews, string(r))
+		} else {
+			f.results = append(f.results, x)
+		}
+	}
 }
 
 func (f *fakeRunner) Run(ctx context.Context, req agent.Request, _ func(string)) (json.RawMessage, agent.Usage, error) {
 	usage := agent.Usage{Model: "fake", Input: 100, CacheRead: 1000, Output: 10}
 	f.mu.Lock()
+	if strings.Contains(req.System, "代码复审") {
+		defer f.mu.Unlock()
+		out := `{"summary":"没有问题","findings":[]}`
+		if len(f.reviews) > 0 {
+			out, f.reviews = f.reviews[0], f.reviews[1:]
+		}
+		return json.RawMessage(out), usage, nil
+	}
 	f.reqs = append(f.reqs, req)
 	var next any
 	if len(f.results) > 0 {
@@ -85,7 +104,8 @@ func setupRequirement(t *testing.T) (*client, *fakeRunner, *store.Store) {
 	f := &fakeRunner{stopped: make(chan struct{})}
 	api, svcCtx := newAPIWith(t, f)
 	api.want(200, "POST", "/api/auth/setup", setupBody)
-	src, dest := t.TempDir(), filepath.Join(t.TempDir(), "repo")
+	f.forge.src = t.TempDir()
+	src, dest := f.forge.src, filepath.Join(t.TempDir(), "repo")
 	if err := os.WriteFile(filepath.Join(src, "main.go"), []byte("package main\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/core/logx"
+	"github.com/zeromicro/go-zero/core/proc"
 	"github.com/zeromicro/go-zero/core/service"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"github.com/zeromicro/go-zero/rest"
@@ -45,6 +46,9 @@ func main() {
 	httpx.SetErrorHandlerCtx(apperr.Handle)
 	server.Use(middleware.LocalOnly(c.AllowedOrigins))
 	handler.RegisterHandlers(server, svcCtx)
+
+	// 收到停止信号后立即终止子进程，不等 go-zero 的缓冲时间，避免再次按 Ctrl+C 时留下运行中的进程。
+	proc.AddWrapUpListener(svcCtx.Worker.Stop)
 
 	group := service.NewServiceGroup()
 	defer group.Stop()

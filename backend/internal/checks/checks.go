@@ -26,7 +26,7 @@ type Result struct {
 }
 
 // Run 在 dir 中通过 shell 执行 command。只有 ctx 被取消时返回错误，命令失败或超时体现在 Result 中。
-func Run(ctx context.Context, dir, command string, timeout time.Duration) (Result, error) {
+func Run(ctx context.Context, tracker proc.Tracker, dir, command string, timeout time.Duration) (Result, error) {
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "sh", "-c", command)
@@ -36,7 +36,12 @@ func Run(ctx context.Context, dir, command string, timeout time.Duration) (Resul
 	out := &tail{}
 	cmd.Stdout, cmd.Stderr = out, out
 	start := time.Now()
-	err := cmd.Run()
+	err := cmd.Start()
+	if err == nil {
+		untrack := tracker.Add(cmd)
+		err = cmd.Wait()
+		untrack()
+	}
 	if ctx.Err() != nil {
 		return Result{}, ctx.Err()
 	}

@@ -18,7 +18,7 @@ func toRequirement(r *store.Requirement) *types.Requirement {
 	return &types.Requirement{
 		Id: r.Id, Title: r.Title, Description: r.Description, TaskType: r.TaskType, RiskLevel: r.RiskLevel, RiskReason: r.RiskReason,
 		Status: r.Status, RepoId: r.RepoId, Repo: strings.TrimPrefix(r.Repo, "github.com/"),
-		BaseBranch: r.BaseBranch, WorkBranch: r.WorkBranch, HeadSha: r.HeadSha, CreatedBy: r.CreatedBy,
+		BaseBranch: r.BaseBranch, WorkBranch: r.WorkBranch, HeadSha: r.HeadSha, PrNumber: r.PrNumber, PrUrl: r.PrUrl, MergeSha: r.MergeSha, CreatedBy: r.CreatedBy,
 		CreatedAt: r.CreatedAt.Format(time.RFC3339), UpdatedAt: r.UpdatedAt.Format(time.RFC3339),
 	}
 }
@@ -55,6 +55,12 @@ func mapError(err error) error {
 		return apperr.Conflict("scan_cmd_required", "L3 需求要求安全扫描，请先在仓库管理中填写安全扫描命令")
 	case errors.Is(err, store.ErrBranchInUse):
 		return apperr.Conflict("branch_in_use", "工作分支已被其他需求使用，请换一个名称")
+	case errors.Is(err, store.ErrNoReview):
+		return apperr.Conflict("review_required", "请先完成当前代码的 AI 复审")
+	case errors.Is(err, store.ErrManualCases):
+		return apperr.Conflict("manual_cases", "还有自测用例没有通过，请先在“自测用例”中验证并标记")
+	case errors.Is(err, store.ErrConfirmRisk):
+		return apperr.Conflict("confirm_risk", "高风险改动或存在严重问题，请先确认已了解风险")
 	case errors.Is(err, store.ErrNothingRetry):
 		return apperr.Conflict("nothing_to_retry", "没有可以重试的任务")
 	default:

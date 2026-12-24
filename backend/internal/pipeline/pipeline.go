@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/itzujun/ai-code-workflow/backend/internal/agent"
+	"github.com/itzujun/ai-code-workflow/backend/internal/forge"
 	"github.com/itzujun/ai-code-workflow/backend/internal/gitops"
+	"github.com/itzujun/ai-code-workflow/backend/internal/proc"
 	"github.com/itzujun/ai-code-workflow/backend/internal/store"
 
 	"github.com/zeromicro/go-zero/core/logx"
@@ -38,6 +40,9 @@ type Pipeline struct {
 type Options struct {
 	WorktreesDir            string
 	AITimeout, CheckTimeout time.Duration // 单次 AI 执行、单条检查命令的超时时间
+	PollInterval            time.Duration // 等待 CI 时的查询间隔
+	Forge                   forge.Forge
+	Tracker                 proc.Tracker
 }
 
 func New(s *store.Store, r agent.Runner, opts Options) *Pipeline {
@@ -61,6 +66,12 @@ func (p *Pipeline) Run(ctx context.Context, job *store.Job, progress func(string
 		return p.generate(ctx, job, progress)
 	case store.JobCode:
 		return p.code(ctx, job, progress)
+	case store.JobReview:
+		return p.review(ctx, job, progress)
+	case store.JobPR:
+		return p.pullRequest(ctx, job, progress)
+	case store.JobMerge:
+		return p.merge(ctx, job, progress)
 	}
 	return fmt.Errorf("未知任务类型：%s", job.Type)
 }

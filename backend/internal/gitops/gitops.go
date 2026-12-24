@@ -176,6 +176,39 @@ func Dirty(ctx context.Context, dir string) (bool, error) {
 	return strings.TrimSpace(out) != "", err
 }
 
+// StashChanges 把未提交的改动（包括新文件）存入 stash，返回是否有改动。
+func StashChanges(ctx context.Context, dir, message string) (bool, error) {
+	if dirty, err := Dirty(ctx, dir); err != nil || !dirty {
+		return false, err
+	}
+	_, err := run(ctx, dir, "stash", "push", "--include-untracked", "-m", message)
+	return err == nil, err
+}
+
+// PushBranch 把提交 sha 推送到远程分支，不使用强制推送。
+// known 是平台上次推送的提交；远程分支是其他内容时报错，不覆盖他人的代码。
+func PushBranch(ctx context.Context, repoDir, branch, sha, known string) error {
+	ref := "refs/heads/" + branch
+	out, err := run(ctx, repoDir, "ls-remote", "origin", ref)
+	if err != nil {
+		return err
+	}
+	current, _, _ := strings.Cut(strings.TrimSpace(out), "\t")
+	args := []string{"push", "origin", sha + ":" + ref}
+	switch current {
+	case sha:
+		return nil
+	case "":
+		// 期望值为空，表示远程必须仍不存在该分支
+		args = []string{"push", "--force-with-lease=" + ref + ":", "origin", sha + ":" + ref}
+	case known:
+	default:
+		return fmt.Errorf("远程分支 %s 上有其他提交，为避免覆盖他人的代码，已停止", branch)
+	}
+	_, err = run(ctx, repoDir, args...)
+	return err
+}
+
 // CommitAll 提交所有改动；没有改动时不产生提交。
 func CommitAll(ctx context.Context, dir, message string) error {
 	if _, err := run(ctx, dir, "add", "-A"); err != nil {

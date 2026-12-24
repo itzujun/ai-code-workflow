@@ -126,7 +126,8 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 	return p.store.FinishCode(ctx, job, c.td.Id, c.head, reply)
 }
 
-func (p *Pipeline) prepare(ctx context.Context, job *store.Job, progress func(string)) (*coding, error) {
+// load 读取编码、复审和提交 PR 需要的内容。
+func (p *Pipeline) load(ctx context.Context, job *store.Job, progress func(string)) (*coding, error) {
 	req, err := p.store.GetRequirement(ctx, job.RequirementId)
 	if err != nil {
 		return nil, err
@@ -153,6 +154,15 @@ func (p *Pipeline) prepare(ctx context.Context, job *store.Job, progress func(st
 	if c.kb, err = p.store.Knowledge(ctx, req.RepoId); err != nil {
 		return nil, err
 	}
+	return c, nil
+}
+
+func (p *Pipeline) prepare(ctx context.Context, job *store.Job, progress func(string)) (*coding, error) {
+	c, err := p.load(ctx, job, progress)
+	if err != nil {
+		return nil, err
+	}
+	req := c.req
 	progress("正在准备工作分支 " + req.WorkBranch)
 	gitCtx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
@@ -356,7 +366,7 @@ func (c *coding) runCommand(ctx context.Context, kind, command string, round int
 		text = "正在检查原有代码，" + kindNames[kind] + "："
 	}
 	c.progress(text + command)
-	res, err := checks.Run(ctx, c.dir, command, c.opts.CheckTimeout)
+	res, err := checks.Run(ctx, c.opts.Tracker, c.dir, command, c.opts.CheckTimeout)
 	if err != nil {
 		return "", err
 	}

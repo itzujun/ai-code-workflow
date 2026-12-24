@@ -4,6 +4,7 @@ import "context"
 
 const (
 	UsageFix       = "fix"
+	UsageReview    = "review"
 	UsageKnowledge = "knowledge"
 )
 

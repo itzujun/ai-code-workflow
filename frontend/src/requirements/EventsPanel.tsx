@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { getJobEvents, listJobs, type JobEvent, type JobRun } from './api';
 import { formatDuration, formatTime } from './timeline';
 
-const types: Record<string, string> = { generate_prd: '生成 PRD', generate_td: '生成技术方案', code: '编码' };
+const types: Record<string, string> = { generate_prd: '生成 PRD', generate_td: '生成技术方案', code: '编码', review: 'AI 复审', pr: '提交 PR', merge: '合并' };
 const statuses: Record<JobRun['status'], string> = { queued: '排队中', running: '执行中', succeeded: '成功', failed: '未完成' };
 
 function label(r: JobRun): string {

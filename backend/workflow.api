@@ -214,6 +214,9 @@ type (
 		BaseBranch  string `json:"base_branch"`
 		WorkBranch  string `json:"work_branch"`
 		HeadSha     string `json:"head_sha"`
+		PrNumber    int64  `json:"pr_number"`
+		PrUrl       string `json:"pr_url"`
+		MergeSha    string `json:"merge_sha"`
 		CreatedBy   string `json:"created_by"`
 		CreatedAt   string `json:"created_at"`
 		UpdatedAt   string `json:"updated_at"`
@@ -306,6 +309,28 @@ type (
 		StartedAt      string   `json:"started_at"`
 		PhaseStartedAt string   `json:"phase_started_at"`
 	}
+	Finding {
+		Severity string `json:"severity"` // blocker 或 suggestion
+		File     string `json:"file"`
+		Line     int64  `json:"line"`
+		Title    string `json:"title"`
+		Detail   string `json:"detail"`
+	}
+	Review {
+		CommitSha string    `json:"commit_sha"`
+		Summary   string    `json:"summary"`
+		Findings  []Finding `json:"findings"`
+		CreatedAt string    `json:"created_at"`
+	}
+	ApproveReviewReq {
+		Id         int64  `path:"id"`
+		CommitSha  string `json:"commit_sha"`
+		AcceptRisk bool   `json:"accept_risk"` // 高风险或有严重问题时必须为 true
+	}
+	ApproveMergeReq {
+		Id        int64  `path:"id"`
+		CommitSha string `json:"commit_sha"`
+	}
 	Estimate {
 		Samples int64 `json:"samples"` // 参考的以往执行次数，0 表示没有参考
 		MinMs   int64 `json:"min_ms"`
@@ -338,6 +363,7 @@ type (
 		TestCases   []TestCase    `json:"test_cases"` // 最新 TD 的自测用例
 		Job         *Job          `json:"job"`
 		Timeline    []StatusEvent `json:"timeline"` // 状态变化记录，按时间顺序
+		Review      *Review       `json:"review"` // 最近一次 AI 复审
 		Estimate    *Estimate     `json:"estimate"` // 任务执行时的用时参考
 		Usage       []Usage       `json:"usage"` // 按步骤合计
 		CheckRuns   []CheckRun    `json:"check_runs"` // 新的在前
@@ -422,6 +448,12 @@ service workflow {
 
 	@handler MarkCase
 	post /requirements/:id/test-cases/:code/runs (MarkCaseReq)
+
+	@handler ApproveReview
+	post /requirements/:id/review-approval (ApproveReviewReq)
+
+	@handler ApproveMerge
+	post /requirements/:id/merge (ApproveMergeReq)
 
 	@handler Cancel
 	post /requirements/:id/cancel (RequirementIdReq)

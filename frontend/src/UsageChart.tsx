@@ -9,7 +9,7 @@ const series = [
   { key: 'output', name: '输出', color: '#00b894', value: (u: Usage) => u.output_tokens },
 ];
 // 需求的处理节点，按流程顺序固定显示，没有用量的标为“无记录”
-const nodes: Usage['stage'][] = ['prd', 'td', 'code', 'fix'];
+const nodes: Usage['stage'][] = ['prd', 'td', 'code', 'fix', 'review'];
 const none = { calls: 0, input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, output_tokens: 0, duration_ms: 0, partial: false };
 const HEIGHT = 180;
 

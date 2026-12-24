@@ -16,6 +16,8 @@ const (
 	StatusCoding     = "coding"
 	StatusChecking   = "checking"
 	StatusReviewing  = "reviewing"
+	StatusMerging    = "merging"
+	StatusDone       = "done"
 	StatusCancelled  = "cancelled"
 
 	DocPRD = "prd"
@@ -51,6 +53,10 @@ type Requirement struct {
 	WorkBranch  string    `db:"branch"`
 	BaseSha     string    `db:"base_sha"`
 	HeadSha     string    `db:"head_sha"`
+	PushedSha   string    `db:"pushed_sha"`
+	PrNumber    int64     `db:"pr_number"`
+	PrUrl       string    `db:"pr_url"`
+	MergeSha    string    `db:"merge_sha"`
 	CreatedBy   string    `db:"display_name"`
 	CreatedAt   time.Time `db:"created_at"`
 	UpdatedAt   time.Time `db:"updated_at"`
@@ -63,14 +69,14 @@ func (r *Requirement) Stage() string {
 		return DocPRD
 	case StatusPlanning:
 		return DocTD
-	case StatusCoding, StatusChecking, StatusReviewing:
+	case StatusCoding, StatusChecking, StatusReviewing, StatusMerging:
 		return StageCode
 	}
 	return ""
 }
 
 const reqSelect = `SELECT r.id, r.title, r.description, r.task_type, r.risk_level, r.risk_reason, r.status, rr.repo_id,
-	p.canonical_url, p.local_path, p.test_cmd, p.scan_cmd, rr.base_branch, rr.branch, rr.base_sha, rr.head_sha, u.display_name, r.created_at, r.updated_at
+	p.canonical_url, p.local_path, p.test_cmd, p.scan_cmd, rr.base_branch, rr.branch, rr.base_sha, rr.head_sha, rr.pushed_sha, rr.pr_number, rr.pr_url, rr.merge_sha, u.display_name, r.created_at, r.updated_at
 	FROM requirements r
 	JOIN requirement_repos rr ON rr.requirement_id = r.id AND rr.is_target
 	JOIN repos p ON p.id = rr.repo_id
@@ -320,7 +326,7 @@ func (s *Store) Reopen(ctx context.Context, reqID, userID int64) error {
 	})
 }
 
-// RetryJob 重新执行最近失败的任务，或启动尚未开始的编码任务。
+// RetryJob 重新执行最近失败的任务，或启动尚未开始的编码、复审任务。
 func (s *Store) RetryJob(ctx context.Context, reqID int64) error {
 	return s.idle(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
 		job, err := latestJob(ctx, tx, reqID)
@@ -328,6 +334,19 @@ func (s *Store) RetryJob(ctx context.Context, reqID int64) error {
 			return err
 		}
 		want := jobFor(r.Stage())
+		switch r.Status {
+		case StatusReviewing:
+			want = JobReview
+			if job != nil && job.Type == JobPR && job.Status == "failed" {
+				want = JobPR
+			} else if review, err := latestReview(ctx, tx, reqID); err != nil {
+				return err
+			} else if review == nil || review.CommitSha != r.HeadSha {
+				return enqueue(ctx, tx, reqID, JobReview)
+			}
+		case StatusMerging:
+			want = JobMerge
+		}
 		notStarted := r.Status == StatusCoding && (job == nil || job.Type != JobCode)
 		if !notStarted && (job == nil || job.Status != "failed" || job.Type != want) {
 			return ErrNothingRetry
@@ -341,6 +360,11 @@ func (s *Store) CancelRequirement(ctx context.Context, reqID int64) error {
 	return s.locked(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
 		if r.Stage() == "" {
 			return ErrState
+		}
+		if job, err := latestJob(ctx, tx, reqID); err != nil {
+			return err
+		} else if job != nil && job.Status == "running" && (job.Type == JobPR || job.Type == JobMerge) {
+			return ErrBusy // GitHub 上的操作可能已经生效，不能中途取消
 		}
 		if _, err := tx.ExecCtx(ctx, `UPDATE jobs SET status = 'failed', error = '需求已取消', finished_at = now()
 			WHERE requirement_id = $1 AND status IN ('queued', 'running')`, reqID); err != nil {

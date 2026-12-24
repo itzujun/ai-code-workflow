@@ -22,6 +22,9 @@ export interface Requirement {
   base_branch: string;
   work_branch: string;
   head_sha: string;
+  pr_number: number;
+  pr_url: string;
+  merge_sha: string;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -90,6 +93,21 @@ export interface Job {
   phase_started_at: string;
 }
 
+export interface Finding {
+  severity: 'blocker' | 'suggestion';
+  file: string;
+  line: number;
+  title: string;
+  detail: string;
+}
+
+export interface Review {
+  commit_sha: string;
+  summary: string;
+  findings: Finding[];
+  created_at: string;
+}
+
 export interface Estimate {
   samples: number; // 参考的以往执行次数
   min_ms: number;
@@ -128,6 +146,7 @@ export interface Detail {
   usage: Usage[];
   check_runs: CheckRun[];
   events: JobEvent[];
+  review?: Review | null;
   estimate?: Estimate | null;
   job: Job | null;
 }
@@ -178,3 +197,6 @@ export const markCase = (id: number, code: string, result: CaseResult, note = ''
 export const listJobs = async (id: number) => (await request<{ items: JobRun[] }>('GET', path(id, '/jobs'))).items;
 export const getJobEvents = async (id: number, jobId: number) =>
   (await request<{ items: JobEvent[] }>('GET', path(id, `/jobs/${jobId}/events`))).items;
+export const approveReview = (id: number, commit_sha: string, accept_risk: boolean) =>
+  request<null>('POST', path(id, '/review-approval'), { commit_sha, accept_risk });
+export const approveMerge = (id: number, commit_sha: string) => request<null>('POST', path(id, '/merge'), { commit_sha });

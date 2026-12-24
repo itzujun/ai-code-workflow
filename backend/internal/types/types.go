@@ -3,9 +3,20 @@
 
 package types
 
+type ApproveMergeReq struct {
+	Id        int64  `path:"id"`
+	CommitSha string `json:"commit_sha"`
+}
+
 type ApproveReq struct {
 	Id         int64 `path:"id"`
 	DocumentId int64 `json:"document_id"`
+}
+
+type ApproveReviewReq struct {
+	Id         int64  `path:"id"`
+	CommitSha  string `json:"commit_sha"`
+	AcceptRisk bool   `json:"accept_risk"` // 高风险或有严重问题时必须为 true
 }
 
 type AuthStatusResp struct {
@@ -87,6 +98,14 @@ type Estimate struct {
 	MinMs   int64 `json:"min_ms"`
 	MaxMs   int64 `json:"max_ms"`
 	LimitMs int64 `json:"limit_ms"` // 单次 AI 执行的最长时间
+}
+
+type Finding struct {
+	Severity string `json:"severity"` // blocker 或 suggestion
+	File     string `json:"file"`
+	Line     int64  `json:"line"`
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
 }
 
 type Job struct {
@@ -222,6 +241,9 @@ type Requirement struct {
 	BaseBranch  string `json:"base_branch"`
 	WorkBranch  string `json:"work_branch"`
 	HeadSha     string `json:"head_sha"`
+	PrNumber    int64  `json:"pr_number"`
+	PrUrl       string `json:"pr_url"`
+	MergeSha    string `json:"merge_sha"`
 	CreatedBy   string `json:"created_by"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
@@ -234,6 +256,7 @@ type RequirementDetail struct {
 	TestCases   []TestCase    `json:"test_cases"` // 最新 TD 的自测用例
 	Job         *Job          `json:"job"`
 	Timeline    []StatusEvent `json:"timeline"`   // 状态变化记录，按时间顺序
+	Review      *Review       `json:"review"`     // 最近一次 AI 复审
 	Estimate    *Estimate     `json:"estimate"`   // 任务执行时的用时参考
 	Usage       []Usage       `json:"usage"`      // 按步骤合计
 	CheckRuns   []CheckRun    `json:"check_runs"` // 新的在前
@@ -247,6 +270,13 @@ type RequirementIdReq struct {
 type ResetPasswordReq struct {
 	Id       int64  `path:"id"`
 	Password string `json:"password"`
+}
+
+type Review struct {
+	CommitSha string    `json:"commit_sha"`
+	Summary   string    `json:"summary"`
+	Findings  []Finding `json:"findings"`
+	CreatedAt string    `json:"created_at"`
 }
 
 type SaveDocumentReq struct {

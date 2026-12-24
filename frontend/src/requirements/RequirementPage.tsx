@@ -13,13 +13,17 @@ import { LiveActivity, ProgressPanel } from './ProgressPanel';
 import { failedKinds } from './progress';
 import { formatTokens, totalTokens, UsagePanel, type Usage } from '../usage';
 import { formatDuration, formatTime, stepOf, stepTimes } from './timeline';
+import { ReviewActions, ReviewPanel } from './ReviewPanel';
 import { TestCasesPanel } from './TestCasesPanel';
 
 const steps = ['需求', '技术方案', '编码', '检查', '评审', '合并'];
 // 每个步骤包含的用量；检查不使用 AI，自动修复计入编码
-const usageOf: Usage['stage'][][] = [['prd'], ['td'], ['code', 'fix']];
+const usageOf: Usage['stage'][][] = [['prd'], ['td'], ['code', 'fix'], [], ['review']];
 const stageOf: Partial<Record<Status, Stage>> = {
-  clarifying: 'prd', planning: 'td', coding: 'code', checking: 'code', reviewing: 'code',
+  clarifying: 'prd', planning: 'td', coding: 'code', checking: 'code', reviewing: 'code', merging: 'code',
+};
+const failedTitles: Record<string, string> = {
+  code: '编码没有完成', review: 'AI 复审没有完成', pr: 'PR 没有提交成功', merge: '没有合并',
 };
 const placeholders: Record<Stage, string> = {
   prd: '回答问题，或说明要修改的内容',
@@ -133,22 +137,17 @@ export function RequirementPage({ id }: { id: number }) {
         />
       )}
       {r.risk_reason && <Alert type="warning" showIcon title={`风险等级已提高到 L3：${r.risk_reason}`} />}
-      {r.status === 'reviewing' && !busy && (
-        <Alert
-          type="success"
-          showIcon
-          title="代码已通过全部检查，等待你评审"
-          description="请查看“代码改动”，并验证手工用例。需要修改时直接在对话中说明。提交 PR 和合并功能正在开发，目前代码只在本机的工作分支上。"
-        />
+      {!busy && (r.status === 'done' || (job?.status !== 'failed' && (r.status === 'reviewing' || r.status === 'merging'))) && (
+        <ReviewActions detail={query.data} onChanged={refresh} />
       )}
       {job?.status === 'failed' && stage && (
         <Alert
           type="error"
           showIcon
-          title={stage === 'code' ? '编码没有完成' : 'AI 执行失败'}
+          title={failedTitles[job.type] ?? 'AI 执行失败'}
           description={
             <span style={{ whiteSpace: 'pre-wrap' }}>
-              {stage === 'code' && failedKinds(check_runs).length > 0 &&
+              {job.type === 'code' && failedKinds(check_runs).length > 0 &&
                 `没有通过：${failedKinds(check_runs).map((k) => checkNames[k]).join('、')}，详情见“检查结果”。\n`}
               {job.error}
             </span>
@@ -165,8 +164,8 @@ export function RequirementPage({ id }: { id: number }) {
         <Col xs={24} lg={15}>
           <Card size="small">
             <Tabs
-              key={r.status}
-              defaultActiveKey={r.status === 'reviewing' ? 'diff' : stage === 'code' ? 'events' : (stage ?? 'td')}
+              key={`${r.status}-${busy}`}
+              defaultActiveKey={r.status === 'done' || r.status === 'merging' ? 'diff' : r.status === 'reviewing' ? (busy ? 'events' : 'review') : stage === 'code' ? 'events' : (stage ?? 'td')}
               items={[
                 ...(['prd', 'td'] as const).map((type) => ({
                   key: type,
@@ -188,6 +187,11 @@ export function RequirementPage({ id }: { id: number }) {
                   ),
                 },
                 { key: 'diff', label: '代码改动', children: <DiffPanel requirementId={id} headSha={r.head_sha ?? ''} /> },
+                {
+                  key: 'review',
+                  label: 'AI 复审',
+                  children: <ReviewPanel detail={query.data} canFix={r.status === 'reviewing' && !busy} onChanged={refresh} />,
+                },
                 { key: 'checks', label: '检查结果', children: <ChecksPanel items={check_runs} /> },
                 { key: 'usage', label: 'Token 用量', children: <UsagePanel items={usage} running={busy} /> },
                 { key: 'events', label: '执行日志', children: <EventsPanel requirementId={id} latest={events} jobKey={`${job?.started_at}-${job?.status}`} /> },
@@ -205,6 +209,7 @@ function Chat({ detail, stage, onSent }: { detail: Detail; stage: Stage | null; 
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
   const busy = isBusy(detail);
+  const reviewStage = r.status === 'reviewing' || r.status === 'merging';
   const send = useMutation({
     mutationFn: () => sendMessage(r.id, text),
     onSuccess: async () => {
@@ -238,10 +243,10 @@ function Chat({ detail, stage, onSent }: { detail: Detail; stage: Stage | null; 
             maxLength={20000}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={placeholders[stage]}
+            placeholder={reviewStage ? '这里只用来提修改意见，发送后会退回编码。没有问题请点上方的按钮继续' : placeholders[stage]}
           />
           <Button type="primary" disabled={busy || !text.trim()} loading={send.isPending} onClick={() => send.mutate()}>
-            发送
+            {reviewStage ? '让 AI 修改代码' : '发送'}
           </Button>
         </>
       )}

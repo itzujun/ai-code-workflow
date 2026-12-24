@@ -49,6 +49,7 @@ type Claude struct {
 	Bin, BaseURL, Model string
 	ConfigDir           string // 独立的配置目录，不使用本机的 Claude 设置和登录
 	APIKey              func() string
+	Tracker             proc.Tracker
 }
 
 func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (json.RawMessage, Usage, error) {
@@ -81,6 +82,7 @@ func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (j
 	if err := cmd.Start(); err != nil {
 		return nil, Usage{}, fmt.Errorf("无法启动 Claude Code CLI：%w", err)
 	}
+	defer c.Tracker.Add(cmd)()
 	res, usage, readErr := readEvents(stdout, req.Dir, progress, func(u Usage) {
 		if req.OnUsage != nil {
 			u.Model = c.Model

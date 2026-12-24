@@ -201,6 +201,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/requirements/:id/merge",
+					Handler: requirement.ApproveMergeHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/requirements/:id/messages",
 					Handler: requirement.SendMessageHandler(serverCtx),
 				},
@@ -213,6 +218,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/requirements/:id/retry",
 					Handler: requirement.RetryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/requirements/:id/review-approval",
+					Handler: requirement.ApproveReviewHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

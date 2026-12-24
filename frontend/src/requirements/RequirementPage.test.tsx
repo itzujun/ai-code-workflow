@@ -13,7 +13,7 @@ const doc: Doc = {
 const base: Detail = {
   requirement: {
     id: 1, title: '截止日期', description: '支持截止日期', task_type: 'feature', risk_level: 'L2', risk_reason: '', status: 'clarifying',
-    repo_id: 3, repo: 'a/b', base_branch: 'main', work_branch: 'ai/req-1', head_sha: '', created_by: '甲', created_at: '', updated_at: '',
+    repo_id: 3, repo: 'a/b', base_branch: 'main', work_branch: 'ai/req-1', head_sha: '', pr_number: 0, pr_url: '', merge_sha: '', created_by: '甲', created_at: '', updated_at: '',
   },
   messages: [{ id: 1, stage: 'prd', role: 'assistant', author: 'AI', content: '已生成初稿', created_at: '' }],
   documents: [doc, { ...doc, id: 4, version: 1, content: '旧内容' }],
@@ -121,6 +121,7 @@ const getCoded = (url: string) => (url.endsWith('/diff') ? diff : coded);
 
 test('评审时按文件显示改动', async () => {
   show(<RequirementPage id={1} />, getCoded);
+  await userEvent.click(await screen.findByRole('tab', { name: '代码改动' }));
   await userEvent.click(await screen.findByText('b.go'));
   expect(await screen.findByText('+second')).toBeInTheDocument();
   expect(screen.queryByText('+new')).not.toBeInTheDocument();
@@ -216,4 +217,66 @@ test('可以查看以前的执行日志', async () => {
   expect(await screen.findByText('以前的日志')).toBeInTheDocument();
   expect(screen.getByText('检查没有通过')).toBeInTheDocument();
   expect(screen.queryByText('最近的日志')).not.toBeInTheDocument();
+});
+
+const reviewed: Detail = {
+  ...coded,
+  requirement: { ...coded.requirement, risk_level: 'L3', risk_reason: '改动了迁移' },
+  test_cases: coded.test_cases.map((c) => ({ ...c, result: 'passed' })),
+  review: {
+    commit_sha: coded.requirement.head_sha, summary: '整体可以', created_at: '2026-01-01T00:00:00Z',
+    findings: [
+      { severity: 'blocker', file: 'a.go', line: 3, title: '会丢数据', detail: '原因' },
+      { severity: 'suggestion', file: '', line: 0, title: '可以更简单', detail: '' },
+    ],
+  },
+};
+
+test('用例未验证或未确认风险时不能提交 PR', async () => {
+  show(<RequirementPage id={1} />, () => ({ ...reviewed, test_cases: coded.test_cases }));
+  expect(await screen.findByText(/还有 1 个用例需要在“自测用例”中验证：TC-2/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '评审通过，提交 PR' })).toBeDisabled();
+});
+
+test('确认风险后提交 PR，绑定看到的代码版本', async () => {
+  show(<RequirementPage id={1} />, () => reviewed);
+  const submit = await screen.findByRole('button', { name: '评审通过，提交 PR' });
+  expect(submit).toBeDisabled();
+  await userEvent.click(screen.getByRole('checkbox', { name: /了解风险/ }));
+  await userEvent.click(submit);
+  await waitFor(() =>
+    expect(posted).toEqual([['/api/requirements/1/review-approval', { commit_sha: 'abcdef1234567890', accept_risk: true }]]),
+  );
+});
+
+test('默认只把严重问题交给 AI 修改', async () => {
+  show(<RequirementPage id={1} />, () => reviewed);
+  await userEvent.click(await screen.findByRole('button', { name: '让 AI 修改选中的 1 个问题' }));
+  await waitFor(() =>
+    expect(posted).toEqual([['/api/requirements/1/messages', { content: '请修改复审发现的以下问题：\n\n1. 会丢数据（a.go:3）\n原因' }]]),
+  );
+});
+
+test('合并需要二次确认，并显示 PR 链接', async () => {
+  show(<RequirementPage id={1} />, (url) => (url.endsWith('/diff') ? diff : {
+    ...reviewed, requirement: { ...reviewed.requirement, status: 'merging', pr_number: 7, pr_url: 'https://github.com/a/b/pull/7' },
+  }));
+  expect(await screen.findByRole('link', { name: /查看 PR #7/ })).toHaveAttribute('href', 'https://github.com/a/b/pull/7');
+  await userEvent.click(screen.getByRole('button', { name: /^合并到/ }));
+  expect(posted).toHaveLength(0);
+  await userEvent.click(await screen.findByRole('button', { name: '合并' }));
+  await waitFor(() => expect(posted[0]![0]).toBe('/api/requirements/1/merge'));
+});
+
+test('旧版本的需求可以补做复审', async () => {
+  show(<RequirementPage id={1} />, () => ({ ...reviewed, review: null }));
+  await userEvent.click(await screen.findByRole('button', { name: '开始 AI 复审' }));
+  await waitFor(() => expect(posted[0]![0]).toBe('/api/requirements/1/retry'));
+});
+
+test('已通过的用例明确显示结果，不能重复点击', async () => {
+  show(<RequirementPage id={1} />, () => reviewed);
+  await userEvent.click(await screen.findByRole('tab', { name: /自测用例/ }));
+  expect(await screen.findByRole('button', { name: '已通过' })).toBeDisabled();
+  expect(screen.getByText('自测用例已全部验证，请用页面上方的按钮继续下一步。')).toBeInTheDocument();
 });

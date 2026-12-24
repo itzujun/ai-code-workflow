@@ -14,8 +14,10 @@ import (
 	"github.com/itzujun/ai-code-workflow/backend/internal/agent"
 	"github.com/itzujun/ai-code-workflow/backend/internal/apperr"
 	"github.com/itzujun/ai-code-workflow/backend/internal/config"
+	"github.com/itzujun/ai-code-workflow/backend/internal/forge"
 	"github.com/itzujun/ai-code-workflow/backend/internal/gitops"
 	"github.com/itzujun/ai-code-workflow/backend/internal/handler"
+	"github.com/itzujun/ai-code-workflow/backend/internal/proc"
 	"github.com/itzujun/ai-code-workflow/backend/internal/store"
 	"github.com/itzujun/ai-code-workflow/backend/internal/svc"
 	"github.com/itzujun/ai-code-workflow/backend/internal/testdb"
@@ -42,12 +44,16 @@ func newAPIWith(t *testing.T, runner agent.Runner) (*client, *svc.ServiceContext
 	t.Helper()
 	s := store.New(testdb.New(t))
 	var c config.Config
-	if err := conf.LoadFromYamlBytes([]byte("Name: test\nHost: 127.0.0.1\nPort: 1\nDataSource: x\nAllowedOrigins: []\nWorker: {}\nAI: {}\nLog:\n  Level: severe\n"), &c); err != nil {
+	if err := conf.LoadFromYamlBytes([]byte("Name: test\nHost: 127.0.0.1\nPort: 1\nDataSource: x\nAllowedOrigins: []\nWorker:\n  PollInterval: 10ms\nAI: {}\nLog:\n  Level: severe\n"), &c); err != nil {
 		t.Fatal(err)
 	}
 	server := rest.MustNewServer(c.RestConf)
 	httpx.SetErrorHandlerCtx(apperr.Handle)
-	svcCtx := svc.New(c, s, runner, t.TempDir())
+	var f forge.Forge
+	if r, ok := runner.(*fakeRunner); ok {
+		f = &r.forge
+	}
+	svcCtx := svc.New(c, s, runner, f, proc.Tracker{}, t.TempDir())
 	handler.RegisterHandlers(server, svcCtx)
 	h, err := rest.NewServerless(server)
 	if err != nil {

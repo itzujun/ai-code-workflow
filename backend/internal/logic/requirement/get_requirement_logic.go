@@ -58,7 +58,17 @@ func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*type
 		Events:      []types.JobEvent{},
 	}
 	resp.Job = jobview.From(job)
-	if job != nil && (job.Status == "queued" || job.Status == "running") {
+	review, err := s.LatestReview(l.ctx, r.Id)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	if review != nil {
+		resp.Review = &types.Review{CommitSha: review.CommitSha, Summary: review.Summary, CreatedAt: review.CreatedAt.Format(time.RFC3339)}
+		if err := json.Unmarshal([]byte(review.Findings), &resp.Review.Findings); err != nil {
+			return nil, apperr.Internal(err)
+		}
+	}
+	if job != nil && (job.Status == "queued" || job.Status == "running") && job.Type != store.JobPR && job.Type != store.JobMerge {
 		e, err := s.Estimate(l.ctx, r.Id, job.Type)
 		if err != nil {
 			return nil, mapError(err)

@@ -3,6 +3,7 @@ package checks
 import (
 	"context"
 	"errors"
+	"github.com/itzujun/ai-code-workflow/backend/internal/proc"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ func TestRun(t *testing.T) {
 	ctx, dir := context.Background(), t.TempDir()
 	run := func(cmd string, d time.Duration) Result {
 		t.Helper()
-		r, err := Run(ctx, dir, cmd, d)
+		r, err := Run(ctx, proc.Tracker{}, dir, cmd, d)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -37,7 +38,7 @@ func TestRun(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := Run(cancelled, dir, "true", time.Minute); !errors.Is(err, context.Canceled) {
+	if _, err := Run(cancelled, proc.Tracker{}, dir, "true", time.Minute); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }

@@ -33,6 +33,9 @@ export function TestCasesPanel({ requirementId, items, canMark, onChanged }: Pro
       {canMark && items.some((c) => c.kind === 'manual' && !c.result) && (
         <Alert type="info" showIcon title="手工用例需要你亲自验证后标记结果。代码变化后，之前的结果会失效。" />
       )}
+      {canMark && items.some((c) => c.kind === 'manual') && items.every((c) => c.result === 'passed' || c.result === 'skipped') && (
+        <Alert type="success" showIcon title="自测用例已全部验证，请用页面上方的按钮继续下一步。" />
+      )}
       {mark.error && <Alert type="error" showIcon title={mark.error.message} />}
       <Table<TestCase>
         rowKey="code"
@@ -73,13 +76,18 @@ export function TestCasesPanel({ requirementId, items, canMark, onChanged }: Pro
           },
           {
             title: '验证',
-            width: 170,
+            width: 190,
             hidden: !canMark,
             render: (_, c) =>
               c.kind === 'manual' && (
                 <Space size={4}>
-                  <Button size="small" onClick={() => mark.mutate({ code: c.code, result: 'passed' })}>
-                    通过
+                  <Button
+                    size="small"
+                    disabled={c.result === 'passed'}
+                    loading={mark.isPending && mark.variables.code === c.code && mark.variables.result === 'passed'}
+                    onClick={() => mark.mutate({ code: c.code, result: 'passed' })}
+                  >
+                    {c.result === 'passed' ? '已通过' : '通过'}
                   </Button>
                   <Button size="small" danger onClick={() => setMarking({ code: c.code, result: 'failed' })}>
                     失败

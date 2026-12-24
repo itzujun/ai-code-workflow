@@ -23,6 +23,9 @@ const (
 	JobGenerateTD  = "generate_td"
 	JobCode        = "code"
 	JobKnowledge   = "generate_knowledge"
+	JobReview      = "review"
+	JobPR          = "pr"
+	JobMerge       = "merge"
 )
 
 var (

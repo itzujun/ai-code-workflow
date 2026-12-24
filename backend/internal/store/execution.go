@@ -154,7 +154,7 @@ func (s *Store) SetTestRefs(ctx context.Context, docID int64, refs map[string]st
 	})
 }
 
-// FinishCode 完成编码任务：自动用例标记为通过，需求进入评审。
+// FinishCode 完成编码任务：自动用例标记为通过，需求进入评审，并开始 AI 复审。
 func (s *Store) FinishCode(ctx context.Context, job *Job, tdID int64, head, reply string) error {
 	return s.whileRunning(ctx, job, func(ctx context.Context, tx sqlx.Session) error {
 		if _, err := tx.ExecCtx(ctx, `INSERT INTO test_case_runs (test_case_id, commit_sha, result)
@@ -168,7 +168,15 @@ func (s *Store) FinishCode(ctx context.Context, job *Job, tdID int64, head, repl
 		if _, err := tx.ExecCtx(ctx, `UPDATE jobs SET status = 'succeeded', finished_at = now() WHERE id = $1`, job.Id); err != nil {
 			return err
 		}
-		return setStatus(ctx, tx, job.RequirementId, StatusReviewing)
+		if err := setStatus(ctx, tx, job.RequirementId, StatusReviewing); err != nil {
+			return err
+		}
+		if review, err := latestReview(ctx, tx, job.RequirementId); err != nil {
+			return err
+		} else if review != nil && review.CommitSha == head {
+			return nil // 代码没有变化，之前的复审仍然有效
+		}
+		return enqueue(ctx, tx, job.RequirementId, JobReview)
 	})
 }
 

@@ -64,6 +64,16 @@ export function jobSteps(job: Job): { titles: string[]; current: number; headlin
   const phases = job.phases ?? [];
   const phase = phases.at(-1);
   if (!phase) return null;
+  if (job.type === 'review') {
+    return {
+      titles: ['准备代码', 'AI 复审代码'],
+      current: phase === 'prepare' ? 0 : 1,
+      headline: phase === 'prepare' ? '正在准备代码' : 'AI 正在复审代码，只检查，不修改',
+    };
+  }
+  if (job.type === 'pr' || job.type === 'merge') {
+    return { titles: [], current: 0, headline: job.type === 'pr' ? '正在推送分支并提交 PR' : '正在检查 CI 并合并' };
+  }
   if (job.type !== 'code') {
     const doc = job.type === 'generate_prd' ? 'PRD' : '技术方案和自测用例';
     return {
