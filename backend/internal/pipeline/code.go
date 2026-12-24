@@ -32,6 +32,7 @@ type coding struct {
 	head     string
 	prd, td  *store.Document
 	cases    []store.TestCase
+	kb       []store.KnowledgeDoc
 	progress func(string)
 }
 
@@ -128,6 +129,9 @@ func (p *Pipeline) prepare(ctx context.Context, job *store.Job, progress func(st
 		return nil, err
 	}
 
+	if c.kb, err = p.store.Knowledge(ctx, req.RepoId); err != nil {
+		return nil, err
+	}
 	progress("正在准备工作分支 " + req.WorkBranch)
 	gitCtx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()

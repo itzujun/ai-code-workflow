@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Alert, Button, Empty, Flex, Input, Select, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { saveDocument, type Doc } from './api';
-import { Markdown } from './Markdown';
+import { Markdown } from '../Markdown';
 
 interface Props {
   requirementId: number;

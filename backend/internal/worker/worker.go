@@ -30,7 +30,7 @@ type Worker struct {
 	wg       sync.WaitGroup
 
 	mu      sync.Mutex
-	running map[int64]context.CancelCauseFunc // 需求 ID 对应的执行中任务
+	running map[string]context.CancelCauseFunc // 执行中的 AI 任务，键见 jobKey
 }
 
 type Options struct {
@@ -38,23 +38,36 @@ type Options struct {
 	CloneTimeout time.Duration
 }
 
-var errCancelled = errors.New("需求已取消")
+var errCancelled = errors.New("任务已取消")
 
 func New(s *store.Store, p *pipeline.Pipeline, opts Options) *Worker {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Worker{
 		store: s, pipeline: p, opts: opts, wake: make(chan struct{}, 1), ctx: ctx, cancel: cancel,
-		running: map[int64]context.CancelCauseFunc{},
+		running: map[string]context.CancelCauseFunc{},
 	}
 }
 
 // CancelRequirement 终止该需求正在执行的任务。
-func (w *Worker) CancelRequirement(id int64) {
+func (w *Worker) CancelRequirement(id int64) { w.cancelJob(&store.Job{RequirementId: id}) }
+
+// CancelKnowledge 终止该仓库正在执行的知识库任务。
+func (w *Worker) CancelKnowledge(repoID int64) { w.cancelJob(&store.Job{RepoId: repoID}) }
+
+func (w *Worker) cancelJob(job *store.Job) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if cancel := w.running[id]; cancel != nil {
+	if cancel := w.running[jobKey(job)]; cancel != nil {
 		cancel(errCancelled)
 	}
+}
+
+// jobKey 区分任务所属对象：每个需求、每个仓库同时最多有一个 AI 任务。
+func jobKey(job *store.Job) string {
+	if job.RequirementId != 0 {
+		return fmt.Sprintf("requirement-%d", job.RequirementId)
+	}
+	return fmt.Sprintf("repo-%d", job.RepoId)
 }
 
 // Notify 提醒有新任务，不阻塞。即使提醒丢失，轮询也会领取到任务。
@@ -101,19 +114,19 @@ func (w *Worker) run(job *store.Job) {
 	if job.Type == store.JobCloneRepo {
 		w.runClone(job)
 	} else {
-		w.runRequirement(job)
+		w.runAI(job)
 	}
 }
 
-func (w *Worker) runRequirement(job *store.Job) {
+func (w *Worker) runAI(job *store.Job) {
 	parent, cancel := context.WithCancelCause(w.ctx)
 	defer cancel(nil)
 	w.mu.Lock()
-	w.running[job.RequirementId] = cancel
+	w.running[jobKey(job)] = cancel
 	w.mu.Unlock()
 	defer func() {
 		w.mu.Lock()
-		delete(w.running, job.RequirementId)
+		delete(w.running, jobKey(job))
 		w.mu.Unlock()
 	}()
 
@@ -122,15 +135,25 @@ func (w *Worker) runRequirement(job *store.Job) {
 			logx.Errorf("set progress: %v", err)
 		}
 	}
-	err := guard(job, func() error { return w.pipeline.Run(parent, job, progress) })
+	run, fail := w.pipeline.Run, func(ctx context.Context, msg string) error { return w.store.FailJob(ctx, job, msg) }
+	if job.Type == store.JobKnowledge {
+		run = func(ctx context.Context, job *store.Job, progress func(string)) error {
+			if err := w.pipeline.Knowledge(ctx, job, progress); err != nil {
+				return err
+			}
+			return w.store.FinishJob(ctx, job.Id, "")
+		}
+		fail = func(ctx context.Context, msg string) error { return w.store.FinishJob(ctx, job.Id, msg) }
+	}
+	err := guard(job, func() error { return run(parent, job, progress) })
 	if err == nil || errors.Is(context.Cause(parent), errCancelled) {
-		return // 成功，或取消时已由 CancelRequirement 更新状态
+		return // 成功，或取消时状态已更新
 	}
 	msg := err.Error()
 	if w.ctx.Err() != nil {
 		msg = stoppedMsg
 	}
-	w.finish(job, func(ctx context.Context) error { return w.store.FailJob(ctx, job, msg) })
+	w.finish(job, func(ctx context.Context) error { return fail(ctx, msg) })
 }
 
 func (w *Worker) runClone(job *store.Job) {

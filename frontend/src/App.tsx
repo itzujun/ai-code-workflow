@@ -5,6 +5,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { getAuthStatus, logout } from './auth/api';
 import { ChangePasswordModal } from './auth/ChangePasswordModal';
 import { LoginPage } from './auth/LoginPage';
+import { KnowledgePage } from './knowledge/KnowledgePage';
 import { ReposPage } from './repos/ReposPage';
 import { RequirementPage } from './requirements/RequirementPage';
 import { RequirementsPage } from './requirements/RequirementsPage';
@@ -40,7 +41,9 @@ function Shell({ user }: { user: User }) {
   const client = useQueryClient();
   const isAdmin = user.role === 'admin';
   const requirementId = Number(/^#requirements\/(\d+)$/.exec(hash)?.[1]);
-  const page = isAdmin && hash === '#users' ? 'users' : hash === '#repos' ? 'repos' : 'requirements';
+  const knowledge = /^#knowledge(?:\/(\d+))?$/.exec(hash);
+  const page =
+    isAdmin && hash === '#users' ? 'users' : hash === '#repos' ? 'repos' : knowledge ? 'knowledge' : 'requirements';
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: async () => {
@@ -64,7 +67,7 @@ function Shell({ user }: { user: User }) {
           onClick={({ key }) => {
             window.location.hash = key;
           }}
-          items={[{ key: 'requirements', label: '需求' }, { key: 'repos', label: '仓库管理' }, ...(isAdmin ? [{ key: 'users', label: '用户管理' }] : [])]}
+          items={[{ key: 'requirements', label: '需求' }, { key: 'knowledge', label: '知识库' }, { key: 'repos', label: '仓库管理' }, ...(isAdmin ? [{ key: 'users', label: '用户管理' }] : [])]}
         />
         <Dropdown
           trigger={['click']}
@@ -83,6 +86,7 @@ function Shell({ user }: { user: User }) {
       <Layout.Content style={{ padding: 24 }}>
         {signOut.error && <Alert type="error" showIcon title={signOut.error.message} style={{ marginBottom: 16 }} />}
         {page === 'users' && <UsersPage />}
+        {page === 'knowledge' && <KnowledgePage repoId={knowledge?.[1] ? Number(knowledge[1]) : undefined} />}
         {page === 'repos' && <ReposPage canManage={isAdmin} />}
         {page === 'requirements' &&
           (requirementId ? <RequirementPage key={requirementId} id={requirementId} /> : <RequirementsPage />)}

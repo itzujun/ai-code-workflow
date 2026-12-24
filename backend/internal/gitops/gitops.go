@@ -164,6 +164,12 @@ func Head(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
+// RemoteHead 返回本地记录的远程分支提交，不访问网络。
+func RemoteHead(ctx context.Context, repoDir, branch string) (string, error) {
+	out, err := run(ctx, repoDir, "rev-parse", "--verify", "refs/remotes/origin/"+branch)
+	return strings.TrimSpace(out), err
+}
+
 // Dirty 表示有未提交的改动，包括新文件。
 func Dirty(ctx context.Context, dir string) (bool, error) {
 	out, err := run(ctx, dir, "status", "--porcelain")

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	auth "github.com/itzujun/ai-code-workflow/backend/internal/handler/auth"
+	knowledge "github.com/itzujun/ai-code-workflow/backend/internal/handler/knowledge"
 	repo "github.com/itzujun/ai-code-workflow/backend/internal/handler/repo"
 	requirement "github.com/itzujun/ai-code-workflow/backend/internal/handler/requirement"
 	user "github.com/itzujun/ai-code-workflow/backend/internal/handler/user"
@@ -55,6 +56,35 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			}...,
 		),
 		rest.WithPrefix("/api/auth"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/repos/:id/knowledge",
+					Handler: knowledge.GetKnowledgeHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/repos/:id/knowledge/:topic",
+					Handler: knowledge.SaveKnowledgeHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/repos/:id/knowledge/cancel",
+					Handler: knowledge.CancelKnowledgeHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/repos/:id/knowledge/generate",
+					Handler: knowledge.GenerateKnowledgeHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api"),
 	)
 
 	server.AddRoutes(

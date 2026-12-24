@@ -52,7 +52,7 @@ const tdTask = `任务：根据已确认的 PRD 编写技术方案（TD）和自
 - 能自动化的使用 auto；只有界面效果等不便自动化的才使用 manual。
 - steps 写成可以直接执行的步骤，expected 写成可以判断对错的结果。`
 
-func buildPrompt(r *store.Requirement, docType string, prd, current *store.Document, cases []store.TestCase, msgs []store.Message) string {
+func buildPrompt(r *store.Requirement, docType string, prd, current *store.Document, cases []store.TestCase, msgs []store.Message, kb []store.KnowledgeDoc) string {
 	var b strings.Builder
 	task := prdTask
 	if docType == store.DocTD {
@@ -63,6 +63,7 @@ func buildPrompt(r *store.Requirement, docType string, prd, current *store.Docum
 		b.WriteString("- 这是高风险任务，“风险与回滚”必须给出可执行的回滚步骤。\n")
 	}
 	block(&b, "需求标题", r.Title)
+	knowledgeBlock(&b, kb)
 	block(&b, "任务类型和风险等级", r.TaskType+"，"+r.RiskLevel)
 	block(&b, "需求描述", r.Description)
 	if docType == store.DocTD {
@@ -134,6 +135,7 @@ func buildCodePrompt(c *coding, files []gitops.FileStat, msgs []store.Message, f
 		b.WriteString("任务：根据已确认的 PRD 和 TD 编写代码和测试。\n")
 	}
 	block(&b, "需求标题", c.req.Title)
+	knowledgeBlock(&b, c.kb)
 	block(&b, "PRD", c.prd.Content)
 	block(&b, "TD", c.td.Content)
 	raw, _ := json.Marshal(c.cases)

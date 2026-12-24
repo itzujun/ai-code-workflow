@@ -112,7 +112,11 @@ func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(s
 			return err
 		}
 	}
-	prompt := buildPrompt(req, docType, prd, current, cases, msgs)
+	kb, err := p.store.Knowledge(ctx, req.RepoId)
+	if err != nil {
+		return err
+	}
+	prompt := buildPrompt(req, docType, prd, current, cases, msgs, kb)
 
 	var invalid error
 	for range maxAttempts {

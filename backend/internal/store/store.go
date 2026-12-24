@@ -21,6 +21,7 @@ const (
 	JobGeneratePRD = "generate_prd"
 	JobGenerateTD  = "generate_td"
 	JobCode        = "code"
+	JobKnowledge   = "generate_knowledge"
 )
 
 var (

@@ -7,7 +7,7 @@ import {
 import { ChecksPanel, EventsPanel } from './ChecksPanel';
 import { DiffPanel } from './DiffPanel';
 import { DocumentPanel } from './DocumentPanel';
-import { Markdown } from './Markdown';
+import { Markdown } from '../Markdown';
 import { formatDuration, formatTime, stepOf, stepTimes } from './timeline';
 import { TestCasesPanel } from './TestCasesPanel';
 

@@ -94,19 +94,25 @@ export function ReposPage({ canManage }: { canManage: boolean }) {
           },
           {
             title: '操作',
-            width: 200,
-            hidden: !canManage,
+            width: 260,
             render: (_, r) => (
               <Space>
-                <Button size="small" onClick={() => setEditing(r)}>
-                  配置
-                </Button>
                 {r.clone_status === 'ready' && (
+                  <Button size="small" href={`#knowledge/${r.id}`}>
+                    知识库
+                  </Button>
+                )}
+                {canManage && (
+                  <Button size="small" onClick={() => setEditing(r)}>
+                    配置
+                  </Button>
+                )}
+                {canManage && r.clone_status === 'ready' && (
                   <Button size="small" onClick={() => setSwitching(r)}>
                     切换分支
                   </Button>
                 )}
-                {(r.clone_status === 'failed' || r.clone_status === 'empty') && (
+                {canManage && (r.clone_status === 'failed' || r.clone_status === 'empty') && (
                   <Button
                     size="small"
                     loading={retry.isPending && retry.variables === r.id}

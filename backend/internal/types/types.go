@@ -95,6 +95,26 @@ type JobEvent struct {
 	CreatedAt string `json:"created_at"`
 }
 
+type KnowledgeDoc struct {
+	Id        int64    `json:"id"` // 0 表示尚未生成
+	Topic     string   `json:"topic"`
+	Title     string   `json:"title"`
+	Version   int64    `json:"version"`
+	Content   string   `json:"content"`
+	Sources   []string `json:"sources"`
+	Branch    string   `json:"branch"`
+	CommitSha string   `json:"commit_sha"`
+	Source    string   `json:"source"`
+	CreatedAt string   `json:"created_at"`
+}
+
+type KnowledgeResp struct {
+	Items      []KnowledgeDoc `json:"items"`
+	Branch     string         `json:"branch"`      // 仓库的当前分支
+	CurrentSha string         `json:"current_sha"` // 当前分支最近一次获取到的提交
+	Job        *Job           `json:"job"`
+}
+
 type ListReposResp struct {
 	Items []Repo `json:"items"`
 }
@@ -195,6 +215,13 @@ type ResetPasswordReq struct {
 type SaveDocumentReq struct {
 	Id      int64  `path:"id"`
 	BaseId  int64  `json:"base_id"` // 编辑所基于的版本，不是最新时拒绝
+	Content string `json:"content"`
+}
+
+type SaveKnowledgeReq struct {
+	Id      int64  `path:"id"`
+	Topic   string `path:"topic"`
+	BaseId  int64  `json:"base_id"`
 	Content string `json:"content"`
 }
 
