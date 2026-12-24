@@ -1,5 +1,6 @@
 import { Descriptions, Empty, Flex, Table, Typography } from 'antd';
 import { formatMs } from './duration';
+import { UsageChart } from './UsageChart';
 
 export interface Usage {
   stage: 'prd' | 'td' | 'code' | 'fix' | 'knowledge';
@@ -12,7 +13,7 @@ export interface Usage {
   partial: boolean;
 }
 
-const names: Record<Usage['stage'], string> = {
+export const stageNames: Record<Usage['stage'], string> = {
   prd: '需求（PRD）', td: '技术方案与用例', code: '编码', fix: '自动修复', knowledge: '知识库',
 };
 
@@ -45,6 +46,7 @@ export function UsagePanel({ items, running = false }: { items: Usage[]; running
           { key: 'time', label: 'AI 用时', children: formatMs(sum(items, 'duration_ms')) },
         ]}
       />
+      <UsageChart items={items} />
       <Table<Usage>
         rowKey="stage"
         size="small"
@@ -52,7 +54,7 @@ export function UsagePanel({ items, running = false }: { items: Usage[]; running
         scroll={{ x: 680 }}
         dataSource={items}
         columns={[
-          { title: '步骤', render: (_, u) => names[u.stage] + (u.partial ? ' *' : '') },
+          { title: '处理节点', render: (_, u) => stageNames[u.stage] + (u.partial ? ' *' : '') },
           { title: '次数', align: 'right', dataIndex: 'calls' },
           { title: '输入', align: 'right', render: (_, u) => number(u.input_tokens + u.cache_write_tokens) },
           { title: '输入（缓存命中）', align: 'right', render: (_, u) => number(u.cache_read_tokens) },
