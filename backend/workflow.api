@@ -1,0 +1,570 @@
+syntax = "v1"
+
+type (
+	SuggestedCommands {
+		FormatCmd string `json:"format_cmd"`
+		BuildCmd  string `json:"build_cmd"`
+		LintCmd   string `json:"lint_cmd"`
+		TestCmd   string `json:"test_cmd"`
+		ScanCmd   string `json:"scan_cmd"`
+	}
+	Repo {
+		Id            int64             `json:"id"`
+		GitUrl        string            `json:"git_url"`
+		CanonicalUrl  string            `json:"canonical_url"`
+		Kind          string            `json:"kind"`
+		DefaultBranch string            `json:"default_branch"`
+		CurrentBranch string            `json:"current_branch"`
+		LocalPath     string            `json:"local_path"`
+		CloneStatus   string            `json:"clone_status"`
+		CloneError    string            `json:"clone_error"`
+		FormatCmd     string            `json:"format_cmd"`
+		BuildCmd      string            `json:"build_cmd"`
+		LintCmd       string            `json:"lint_cmd"`
+		TestCmd       string            `json:"test_cmd"`
+		ScanCmd       string            `json:"scan_cmd"`
+		RiskRules     []string          `json:"risk_rules"`
+		CommitDocs    bool              `json:"commit_docs"`
+		Suggested     SuggestedCommands `json:"suggested"`
+		CreatedAt     string            `json:"created_at"`
+		UpdatedAt     string            `json:"updated_at"`
+	}
+	ListReposResp {
+		Items []Repo `json:"items"`
+	}
+	CreateRepoReq {
+		GitUrl string `json:"git_url"`
+		Kind   string `json:"kind,options=frontend|backend|fullstack"`
+	}
+	UpdateRepoReq {
+		Id         int64    `path:"id"`
+		Kind       string   `json:"kind,options=frontend|backend|fullstack"`
+		FormatCmd  string   `json:"format_cmd,optional"` // AI 改完代码后、提交前执行，用于格式化和更新依赖锁文件
+		BuildCmd   string   `json:"build_cmd"`
+		LintCmd    string   `json:"lint_cmd"`
+		TestCmd    string   `json:"test_cmd"`
+		ScanCmd    string   `json:"scan_cmd"`
+		RiskRules  []string `json:"risk_rules"`
+		CommitDocs bool     `json:"commit_docs"`
+	}
+	RepoIdReq {
+		Id int64 `path:"id"`
+	}
+)
+
+type (
+	BranchesResp {
+		Current string   `json:"current"`
+		Default string   `json:"default"`
+		Items   []string `json:"items"`
+	}
+	SwitchBranchReq {
+		Id     int64  `path:"id"`
+		Branch string `json:"branch"`
+		From   string `json:"from,optional"` // 不为空时，从该分支新建 branch 并推送
+	}
+)
+
+type (
+	User {
+		Id          int64  `json:"id"`
+		Username    string `json:"username"`
+		DisplayName string `json:"display_name"`
+		Role        string `json:"role"`
+		Disabled    bool   `json:"disabled"`
+		CreatedAt   string `json:"created_at"`
+	}
+	AuthStatusResp {
+		Initialized bool  `json:"initialized"`
+		User        *User `json:"user"`
+	}
+	SetupReq {
+		Username    string `json:"username"`
+		DisplayName string `json:"display_name"`
+		Password    string `json:"password"`
+	}
+	LoginReq {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	ChangePasswordReq {
+		OldPassword string `json:"old_password"`
+		NewPassword string `json:"new_password"`
+	}
+	ListUsersResp {
+		Items []User `json:"items"`
+	}
+	CreateUserReq {
+		Username    string `json:"username"`
+		DisplayName string `json:"display_name"`
+		Password    string `json:"password"`
+		Role        string `json:"role,options=admin|member"`
+	}
+	UpdateUserReq {
+		Id          int64  `path:"id"`
+		DisplayName string `json:"display_name"`
+		Role        string `json:"role,options=admin|member"`
+		Disabled    bool   `json:"disabled"`
+	}
+	ResetPasswordReq {
+		Id       int64  `path:"id"`
+		Password string `json:"password"`
+	}
+)
+
+// 登录前可以访问的接口
+@server (
+	prefix: /api/auth
+	group:  auth
+)
+service workflow {
+	@handler AuthStatus
+	get /status returns (AuthStatusResp)
+
+	@handler Setup
+	post /setup (SetupReq) returns (User)
+
+	@handler Login
+	post /login (LoginReq) returns (User)
+
+	@handler Logout
+	post /logout
+}
+
+@server (
+	prefix:     /api/auth
+	group:      auth
+	middleware: Auth
+)
+service workflow {
+	@handler ChangePassword
+	put /password (ChangePasswordReq)
+}
+
+@server (
+	prefix:     /api
+	group:      user
+	middleware: Auth,AdminOnly
+)
+service workflow {
+	@handler ListUsers
+	get /users returns (ListUsersResp)
+
+	@handler CreateUser
+	post /users (CreateUserReq) returns (User)
+
+	@handler UpdateUser
+	put /users/:id (UpdateUserReq) returns (User)
+
+	@handler ResetPassword
+	post /users/:id/password (ResetPasswordReq)
+}
+
+// 所有登录用户都可以查看仓库
+@server (
+	prefix:     /api
+	group:      repo
+	middleware: Auth
+)
+service workflow {
+	@handler ListRepos
+	get /repos returns (ListReposResp)
+}
+
+// 仓库配置包含会在本机执行的命令，因此只允许管理员修改
+@server (
+	prefix:     /api
+	group:      repo
+	middleware: Auth,AdminOnly
+)
+service workflow {
+	@handler CreateRepo
+	post /repos (CreateRepoReq) returns (Repo)
+
+	@handler UpdateRepo
+	put /repos/:id (UpdateRepoReq) returns (Repo)
+
+	@handler CloneRepo
+	post /repos/:id/clone (RepoIdReq) returns (Repo)
+}
+
+// 需要访问远程仓库，超时时间更长
+@server (
+	prefix:     /api
+	group:      repo
+	middleware: Auth,AdminOnly
+	timeout:    60s
+)
+service workflow {
+	@handler SwitchBranch
+	put /repos/:id/branch (SwitchBranchReq) returns (Repo)
+}
+
+type (
+	Requirement {
+		Id           int64  `json:"id"`
+		Title        string `json:"title"`
+		Description  string `json:"description"`
+		TaskType     string `json:"task_type"`
+		RiskLevel    string `json:"risk_level"`
+		RiskReason   string `json:"risk_reason"`
+		Status       string `json:"status"`
+		RepoId       int64  `json:"repo_id"`
+		Repo         string `json:"repo"`
+		BaseBranch   string `json:"base_branch"`
+		WorkBranch   string `json:"work_branch"`
+		TargetBranch string `json:"target_branch"` // 合并到的分支，默认是基准分支
+		HeadSha      string `json:"head_sha"`
+		PushedSha    string `json:"pushed_sha"` // 最近一次推送的提交
+		PrNumber     int64  `json:"pr_number"`
+		PrUrl        string `json:"pr_url"`
+		MergeSha     string `json:"merge_sha"`
+		CreatedBy    string `json:"created_by"`
+		CreatedAt    string `json:"created_at"`
+		UpdatedAt    string `json:"updated_at"`
+	}
+	Message {
+		Id        int64  `json:"id"`
+		Stage     string `json:"stage"`
+		Role      string `json:"role"`
+		Author    string `json:"author"`
+		Content   string `json:"content"`
+		CreatedAt string `json:"created_at"`
+	}
+	Document {
+		Id        int64    `json:"id"`
+		Type      string   `json:"type"`
+		Version   int64    `json:"version"`
+		Content   string   `json:"content"`
+		Questions []string `json:"questions"`
+		Source    string   `json:"source"`
+		Confirmed bool     `json:"confirmed"`
+		CreatedAt string   `json:"created_at"`
+	}
+	TestCase {
+		Code          string   `json:"code"`
+		AcCodes       []string `json:"ac_codes"`
+		Title         string   `json:"title"`
+		Priority      string   `json:"priority"`
+		Kind          string   `json:"kind"`
+		Preconditions string   `json:"preconditions"`
+		Steps         []string `json:"steps"`
+		Expected      string   `json:"expected"`
+		TestRef       string   `json:"test_ref"`
+		Result        string   `json:"result"` // 当前代码版本的结果，为空表示尚未验证
+		Note          string   `json:"note"`
+	}
+	CheckRun {
+		Id         int64  `json:"id"`
+		Kind       string `json:"kind"`
+		Round      int64  `json:"round"`
+		IsBaseline bool   `json:"is_baseline"`
+		Command    string `json:"command"`
+		CommitSha  string `json:"commit_sha"`
+		Passed     bool   `json:"passed"`
+		Output     string `json:"output"`
+		DurationMs int64  `json:"duration_ms"`
+		CreatedAt  string `json:"created_at"`
+	}
+	StatusEvent {
+		Status    string `json:"status"`
+		CreatedAt string `json:"created_at"`
+	}
+	Usage {
+		Stage            string `json:"stage"` // prd、td、code、fix、knowledge
+		Calls            int64  `json:"calls"`
+		InputTokens      int64  `json:"input_tokens"` // 不含缓存
+		CacheReadTokens  int64  `json:"cache_read_tokens"`
+		CacheWriteTokens int64  `json:"cache_write_tokens"`
+		OutputTokens     int64  `json:"output_tokens"`
+		DurationMs       int64  `json:"duration_ms"`
+		Partial          bool   `json:"partial"` // 有调用被中断，实际用量可能更多
+	}
+	JobEvent {
+		Id        int64  `json:"id"`
+		Content   string `json:"content"`
+		CreatedAt string `json:"created_at"`
+	}
+	DiffResp {
+		Files     []DiffFile `json:"files"`
+		Patch     string     `json:"patch"`
+		Truncated bool       `json:"truncated"`
+	}
+	DiffFile {
+		Path      string `json:"path"`
+		Additions int64  `json:"additions"`
+		Deletions int64  `json:"deletions"`
+	}
+	MarkCaseReq {
+		Id     int64  `path:"id"`
+		Code   string `path:"code"`
+		Result string `json:"result,options=passed|failed|skipped"`
+		Note   string `json:"note,optional"`
+	}
+	Job {
+		Type           string   `json:"type"`
+		Status         string   `json:"status"`
+		Error          string   `json:"error"`
+		Paused         bool     `json:"paused"` // 由用户暂停，状态为 failed
+		Progress       string   `json:"progress"`
+		Phases         []string `json:"phases"` // 依次经过的阶段：prepare、precheck、write、commit、check
+		Round          int64    `json:"round"` // 自动修复轮次
+		StartedAt      string   `json:"started_at"`
+		PhaseStartedAt string   `json:"phase_started_at"`
+	}
+	Finding {
+		Severity string `json:"severity"` // blocker 或 suggestion
+		File     string `json:"file"`
+		Line     int64  `json:"line"`
+		Title    string `json:"title"`
+		Detail   string `json:"detail"`
+	}
+	Review {
+		CommitSha string    `json:"commit_sha"`
+		Summary   string    `json:"summary"`
+		Findings  []Finding `json:"findings"`
+		AutoFixes int64     `json:"auto_fixes"` // 最近一次人工发言之后，自动修改的轮数
+		CreatedAt string    `json:"created_at"`
+	}
+	ApproveReviewReq {
+		Id           int64  `path:"id"`
+		CommitSha    string `json:"commit_sha"`
+		AcceptRisk   bool   `json:"accept_risk"` // 高风险或有严重问题时必须为 true
+		TargetBranch string `json:"target_branch"`
+	}
+	ApproveMergeReq {
+		Id           int64  `path:"id"`
+		CommitSha    string `json:"commit_sha"`
+		TargetBranch string `json:"target_branch"` // 用户看到的目标分支，与当前不一致时拒绝
+	}
+	SetTargetReq {
+		Id           int64  `path:"id"`
+		TargetBranch string `json:"target_branch"`
+	}
+	Estimate {
+		Samples int64 `json:"samples"` // 参考的以往执行次数，0 表示没有参考
+		MinMs   int64 `json:"min_ms"`
+		MaxMs   int64 `json:"max_ms"`
+		LimitMs int64 `json:"limit_ms"` // 单次 AI 执行的最长时间
+	}
+	JobRun {
+		Id         int64  `json:"id"`
+		Type       string `json:"type"`
+		Status     string `json:"status"`
+		Error      string `json:"error"`
+		StartedAt  string `json:"started_at"`
+		FinishedAt string `json:"finished_at"`
+		EventCount int64  `json:"event_count"`
+	}
+	JobRunsResp {
+		Items []JobRun `json:"items"` // 新的在前
+	}
+	JobEventsReq {
+		Id    int64 `path:"id"`
+		JobId int64 `path:"job_id"`
+	}
+	JobEventsResp {
+		Items []JobEvent `json:"items"` // 按时间顺序
+	}
+	RequirementDetail {
+		Requirement Requirement   `json:"requirement"`
+		Messages    []Message     `json:"messages"`
+		Documents   []Document    `json:"documents"` // 所有版本，新版本在前
+		TestCases   []TestCase    `json:"test_cases"` // 最新 TD 的自测用例
+		Uncommitted int64         `json:"uncommitted"` // 尚未提交的文件数，任务执行中不统计
+		HasCode     bool          `json:"has_code"` // 工作分支上有已提交的改动
+		Job         *Job          `json:"job"`
+		Timeline    []StatusEvent `json:"timeline"` // 状态变化记录，按时间顺序
+		Review      *Review       `json:"review"` // 最近一次 AI 复审
+		Estimate    *Estimate     `json:"estimate"` // 任务执行时的用时参考
+		Usage       []Usage       `json:"usage"` // 按步骤合计
+		CheckRuns   []CheckRun    `json:"check_runs"` // 新的在前
+		Events      []JobEvent    `json:"events"` // 最近任务的日志
+	}
+	ListRequirementsResp {
+		Items []Requirement `json:"items"`
+	}
+	CreateRequirementReq {
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		TaskType    string `json:"task_type,options=feature|bugfix|refactor|test|docs|dependency"`
+		RiskLevel   string `json:"risk_level,options=L1|L2|L3"`
+		RepoId      int64  `json:"repo_id"`
+		BaseBranch  string `json:"base_branch"`
+		WorkBranch  string `json:"work_branch,optional"` // 为空时使用 ai/req-<id>
+	}
+	RequirementIdReq {
+		Id int64 `path:"id"`
+	}
+	SendMessageReq {
+		Id      int64  `path:"id"`
+		Content string `json:"content"`
+	}
+	SaveDocumentReq {
+		Id      int64  `path:"id"`
+		BaseId  int64  `json:"base_id"` // 编辑所基于的版本，不是最新时拒绝
+		Content string `json:"content"`
+	}
+	ApproveReq {
+		Id         int64 `path:"id"`
+		DocumentId int64 `json:"document_id"`
+	}
+	CaseRun {
+		Result    string `json:"result"`
+		Note      string `json:"note"`
+		CommitSha string `json:"commit_sha"`
+		Author    string `json:"author"` // 为空表示由平台自动执行
+		CreatedAt string `json:"created_at"`
+	}
+	RepoCase {
+		RequirementId     int64     `json:"requirement_id"`
+		RequirementTitle  string    `json:"requirement_title"`
+		RequirementStatus string    `json:"requirement_status"`
+		Case              TestCase  `json:"case"`
+		Runs              []CaseRun `json:"runs"` // 最近 10 次执行，新的在前
+	}
+	RepoCasesResp {
+		Items []RepoCase `json:"items"`
+	}
+)
+
+@server (
+	prefix:     /api
+	group:      repo
+	middleware: Auth
+	timeout:    60s
+)
+service workflow {
+	@handler ListBranches
+	get /repos/:id/branches (RepoIdReq) returns (BranchesResp)
+}
+
+@server (
+	prefix:     /api
+	group:      requirement
+	middleware: Auth
+)
+service workflow {
+	@handler ListRequirements
+	get /requirements returns (ListRequirementsResp)
+
+	@handler GetRequirement
+	get /requirements/:id (RequirementIdReq) returns (RequirementDetail)
+
+	@handler SendMessage
+	post /requirements/:id/messages (SendMessageReq)
+
+	@handler SaveDocument
+	post /requirements/:id/documents (SaveDocumentReq)
+
+	@handler Approve
+	post /requirements/:id/approvals (ApproveReq)
+
+	@handler Reopen
+	post /requirements/:id/reopen (RequirementIdReq)
+
+	@handler Retry
+	post /requirements/:id/retry (RequirementIdReq)
+
+	@handler ListJobs
+	get /requirements/:id/jobs (RequirementIdReq) returns (JobRunsResp)
+
+	@handler GetJobEvents
+	get /requirements/:id/jobs/:job_id/events (JobEventsReq) returns (JobEventsResp)
+
+	@handler GetDiff
+	get /requirements/:id/diff (RequirementIdReq) returns (DiffResp)
+
+	@handler MarkCase
+	post /requirements/:id/test-cases/:code/runs (MarkCaseReq)
+
+	@handler ListRepoCases
+	get /repos/:id/test-cases (RepoIdReq) returns (RepoCasesResp)
+
+	@handler Pause
+	post /requirements/:id/pause (RequirementIdReq)
+
+	@handler ApproveMerge
+	post /requirements/:id/merge (ApproveMergeReq)
+
+	@handler Cancel
+	post /requirements/:id/cancel (RequirementIdReq)
+}
+
+// 推送可能较慢，使用更长的超时时间
+@server (
+	prefix:     /api
+	group:      requirement
+	middleware: Auth
+	timeout:    300s
+)
+service workflow {
+	@handler PushCode
+	post /requirements/:id/push (RequirementIdReq)
+}
+
+// 创建时需要检查远程分支，超时时间更长
+@server (
+	prefix:     /api
+	group:      requirement
+	middleware: Auth
+	timeout:    60s
+)
+service workflow {
+	@handler CreateRequirement
+	post /requirements (CreateRequirementReq) returns (Requirement)
+
+	@handler ApproveReview
+	post /requirements/:id/review-approval (ApproveReviewReq)
+
+	@handler SetTarget
+	put /requirements/:id/target (SetTargetReq)
+}
+
+type (
+	KnowledgeDoc {
+		Id        int64    `json:"id"` // 0 表示尚未生成
+		Topic     string   `json:"topic"`
+		Title     string   `json:"title"`
+		Version   int64    `json:"version"`
+		Content   string   `json:"content"`
+		Sources   []string `json:"sources"`
+		Branch    string   `json:"branch"`
+		CommitSha string   `json:"commit_sha"`
+		Source    string   `json:"source"`
+		CreatedAt string   `json:"created_at"`
+	}
+	KnowledgeResp {
+		Items      []KnowledgeDoc `json:"items"`
+		Branch     string         `json:"branch"` // 仓库的当前分支
+		CurrentSha string         `json:"current_sha"` // 当前分支最近一次获取到的提交
+		Usage      []Usage        `json:"usage"`
+		Job        *Job           `json:"job"`
+	}
+	SaveKnowledgeReq {
+		Id      int64  `path:"id"`
+		Topic   string `path:"topic"`
+		BaseId  int64  `json:"base_id"`
+		Content string `json:"content"`
+	}
+)
+
+@server (
+	prefix:     /api
+	group:      knowledge
+	middleware: Auth
+)
+service workflow {
+	@handler GetKnowledge
+	get /repos/:id/knowledge (RepoIdReq) returns (KnowledgeResp)
+
+	@handler GenerateKnowledge
+	post /repos/:id/knowledge/generate (RepoIdReq)
+
+	@handler CancelKnowledge
+	post /repos/:id/knowledge/cancel (RepoIdReq)
+
+	@handler SaveKnowledge
+	put /repos/:id/knowledge/:topic (SaveKnowledgeReq)
+}
+

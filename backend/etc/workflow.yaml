@@ -1,0 +1,22 @@
+Name: workflow
+Host: 127.0.0.1
+Port: 8888
+Log:
+  Encoding: plain
+DataSource: postgres://127.0.0.1:5432/ai_code_workflow?sslmode=disable
+# 为空时使用 ~/.ai-code-workflow
+DataDir: ""
+AllowedOrigins:
+  - http://localhost:5173
+  - http://127.0.0.1:5173
+Worker:
+  Concurrency: 4
+  CloneTimeout: 30m
+  CheckTimeout: 15m
+# API Key 通过环境变量 DEEPSEEK_API_KEY 提供，不要写在这里
+AI:
+  BaseURL: https://api.deepseek.com/anthropic
+  Model: deepseek-flash
+  Timeout: 30m
+  # 每次执行最多使用的 token（包含缓存命中），达到后暂停等你决定；0 表示不限制
+  MaxTokens: 5000000
