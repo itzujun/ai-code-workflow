@@ -1,15 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Col, Flex, Input, Popconfirm, Row, Space, Spin, Steps, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Flex, Input, Popconfirm, Row, Space, Spin, Steps, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import {
-  act, approve, getRequirement, sendMessage, statusView, taskTypes, type Detail, type DocType, type Status, type TestCase,
+  act, approve, getRequirement, sendMessage, statusView, taskTypes, type Detail, type Stage, type Status,
 } from './api';
+import { ChecksPanel, EventsPanel } from './ChecksPanel';
+import { DiffPanel } from './DiffPanel';
 import { DocumentPanel } from './DocumentPanel';
 import { Markdown } from './Markdown';
+import { TestCasesPanel } from './TestCasesPanel';
 
 const steps = ['需求', '技术方案', '编码', '检查', '评审', '合并'];
 const stepOf: Partial<Record<Status, number>> = {
   clarifying: 0, planning: 1, coding: 2, checking: 3, reviewing: 4, merging: 5, done: 6,
+};
+const stageOf: Partial<Record<Status, Stage>> = {
+  clarifying: 'prd', planning: 'td', coding: 'code', checking: 'code', reviewing: 'code',
+};
+const placeholders: Record<Stage, string> = {
+  prd: '回答问题，或说明要修改的内容',
+  td: '说明对技术方案或用例的修改意见',
+  code: '说明代码要怎么改，发送后 AI 会修改并重新检查',
 };
 const isBusy = (d?: Detail) => d?.job?.status === 'queued' || d?.job?.status === 'running';
 
@@ -26,9 +37,10 @@ export function RequirementPage({ id }: { id: number }) {
   if (!query.data) {
     return query.error ? <Alert type="error" showIcon title={query.error.message} /> : <Spin />;
   }
-  const { requirement: r, documents, test_cases, job } = query.data;
-  const stage: DocType | null = r.status === 'clarifying' ? 'prd' : r.status === 'planning' ? 'td' : null;
+  const { requirement: r, documents, test_cases, check_runs = [], events = [], job } = query.data;
+  const stage = stageOf[r.status] ?? null;
   const busy = isBusy(query.data);
+  const canStart = r.status === 'coding' && !busy && job?.status !== 'failed';
   const current = documents.find((d) => d.type === stage);
   const blocked = busy || job?.status === 'failed' || !current || current.questions.length > 0;
   const step = stepOf[r.status];
@@ -46,7 +58,7 @@ export function RequirementPage({ id }: { id: number }) {
           </Typography.Text>
         </div>
         <Space wrap>
-          {(stage || r.status === 'coding') && (
+          {stage && (
             <Popconfirm title="取消后不能恢复，确定取消这个需求吗？" okText="取消需求" cancelText="返回" onConfirm={() => run.mutate(() => act(id, 'cancel'))}>
               <Button danger>取消需求</Button>
             </Popconfirm>
@@ -56,14 +68,19 @@ export function RequirementPage({ id }: { id: number }) {
               退回修改 PRD
             </Button>
           )}
-          {stage && (
+          {canStart && (
+            <Button type="primary" loading={run.isPending} onClick={() => run.mutate(() => act(id, 'retry'))}>
+              开始编码
+            </Button>
+          )}
+          {(stage === 'prd' || stage === 'td') && (
             <Button
               type="primary"
               disabled={blocked}
               loading={run.isPending}
               onClick={() => current && run.mutate(() => approve(id, current.id))}
             >
-              {stage === 'prd' ? '确认需求，生成技术方案' : '确认技术方案'}
+              {stage === 'prd' ? '确认需求，生成技术方案' : '确认技术方案，开始编码'}
             </Button>
           )}
         </Space>
@@ -71,16 +88,22 @@ export function RequirementPage({ id }: { id: number }) {
       {step !== undefined && <Steps size="small" current={step} items={steps.map((title) => ({ title }))} />}
       {run.error && <Alert type="error" showIcon title={run.error.message} />}
       {query.error && <Alert type="warning" showIcon title={`刷新失败：${query.error.message}`} />}
-      {r.status === 'coding' && (
-        <Alert type="info" showIcon title="需求和技术方案已确认" description="AI 编码功能正在开发，完成后可以从这里继续。" />
+      {r.risk_reason && <Alert type="warning" showIcon title={`风险等级已提高到 L3：${r.risk_reason}`} />}
+      {r.status === 'reviewing' && !busy && (
+        <Alert
+          type="success"
+          showIcon
+          title="代码已通过全部检查，等待你评审"
+          description="请查看“代码改动”，并验证手工用例。需要修改时直接在对话中说明。提交 PR 和合并功能正在开发，目前代码只在本机的工作分支上。"
+        />
       )}
       {job?.status === 'failed' && stage && (
         <Alert
           type="error"
           showIcon
-          title="AI 执行失败"
+          title={stage === 'code' ? '编码没有完成' : 'AI 执行失败'}
           description={<span style={{ whiteSpace: 'pre-wrap' }}>{job.error}</span>}
-          action={<Button onClick={() => run.mutate(() => act(id, 'retry'))}>重试</Button>}
+          action={<Button onClick={() => run.mutate(() => act(id, 'retry'))}>{stage === 'code' ? '继续' : '重试'}</Button>}
         />
       )}
       <Row gutter={[16, 16]}>
@@ -92,8 +115,8 @@ export function RequirementPage({ id }: { id: number }) {
         <Col xs={24} lg={15}>
           <Card size="small">
             <Tabs
-              key={stage ?? 'td'}
-              defaultActiveKey={stage ?? 'td'}
+              key={r.status}
+              defaultActiveKey={r.status === 'reviewing' ? 'diff' : stage === 'code' ? 'events' : (stage ?? 'td')}
               items={[
                 ...(['prd', 'td'] as const).map((type) => ({
                   key: type,
@@ -107,7 +130,16 @@ export function RequirementPage({ id }: { id: number }) {
                     />
                   ),
                 })),
-                { key: 'cases', label: `自测用例（${test_cases.length}）`, children: <TestCases items={test_cases} /> },
+                {
+                  key: 'cases',
+                  label: `自测用例（${test_cases.length}）`,
+                  children: (
+                    <TestCasesPanel requirementId={id} items={test_cases} canMark={r.status === 'reviewing' && !busy} onChanged={refresh} />
+                  ),
+                },
+                { key: 'diff', label: '代码改动', children: <DiffPanel requirementId={id} headSha={r.head_sha ?? ''} /> },
+                { key: 'checks', label: '检查结果', children: <ChecksPanel items={check_runs} /> },
+                { key: 'events', label: '执行日志', children: <EventsPanel items={events} /> },
               ]}
             />
           </Card>
@@ -117,7 +149,7 @@ export function RequirementPage({ id }: { id: number }) {
   );
 }
 
-function Chat({ detail, stage, onSent }: { detail: Detail; stage: DocType | null; onSent: () => Promise<unknown> }) {
+function Chat({ detail, stage, onSent }: { detail: Detail; stage: Stage | null; onSent: () => Promise<unknown> }) {
   const { requirement: r, messages, job } = detail;
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
@@ -158,7 +190,7 @@ function Chat({ detail, stage, onSent }: { detail: Detail; stage: DocType | null
             maxLength={20000}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={stage === 'prd' ? '回答问题，或说明要修改的内容' : '说明对技术方案或用例的修改意见'}
+            placeholder={placeholders[stage]}
           />
           <Button type="primary" disabled={busy || !text.trim()} loading={send.isPending} onClick={() => send.mutate()}>
             发送
@@ -175,38 +207,5 @@ function Bubble({ author, content, mine }: { author: string; content: string; mi
       <Typography.Text type="secondary">{author}</Typography.Text>
       <Markdown>{content}</Markdown>
     </div>
-  );
-}
-
-function TestCases({ items }: { items: TestCase[] }) {
-  return (
-    <Table<TestCase>
-      rowKey="code"
-      size="small"
-      dataSource={items}
-      pagination={false}
-      scroll={{ x: 600 }}
-      locale={{ emptyText: '确认需求后，与技术方案一起生成' }}
-      expandable={{
-        expandedRowRender: (c) => (
-          <>
-            {c.preconditions && <p>前置条件：{c.preconditions}</p>}
-            <ol>
-              {c.steps.map((s, i) => (
-                <li key={i}>{s}</li>
-              ))}
-            </ol>
-            <p>预期结果：{c.expected}</p>
-          </>
-        ),
-      }}
-      columns={[
-        { title: '编号', width: 80, dataIndex: 'code' },
-        { title: '用例', dataIndex: 'title' },
-        { title: '验收标准', width: 120, render: (_, c) => c.ac_codes.join('、') },
-        { title: '优先级', width: 80, dataIndex: 'priority' },
-        { title: '类型', width: 80, render: (_, c) => (c.kind === 'auto' ? '自动' : '手工') },
-      ]}
-    />
   );
 }

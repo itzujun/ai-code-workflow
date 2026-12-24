@@ -25,9 +25,10 @@ type Request struct {
 	System string
 	Prompt string
 	Schema string // 返回值的 JSON Schema
+	Write  bool   // 是否允许修改 Dir 中的文件
 }
 
-// Runner 执行一次只读的 AI 任务，返回符合 Schema 的 JSON。
+// Runner 执行一次 AI 任务，返回符合 Schema 的 JSON。
 type Runner interface {
 	Run(ctx context.Context, req Request, progress func(string)) (json.RawMessage, error)
 }
@@ -47,10 +48,14 @@ func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (j
 	if err := os.MkdirAll(c.ConfigDir, 0o700); err != nil {
 		return nil, err
 	}
+	mode, tools := "dontAsk", "Read,Grep,Glob"
+	if req.Write {
+		mode, tools = "acceptEdits", tools+",Edit,Write"
+	}
 	cmd := exec.CommandContext(ctx, c.Bin, "-p",
 		"--output-format", "stream-json", "--verbose",
 		"--restricted", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
-		"--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob",
+		"--permission-mode", mode, "--tools", tools,
 		"--append-system-prompt", req.System, "--json-schema", req.Schema)
 	cmd.Dir = req.Dir
 	cmd.Env = c.env(key)
@@ -138,11 +143,9 @@ func readEvents(r io.Reader, dir string, progress func(string)) (*result, error)
 					}
 					switch c.Name {
 					case "Read":
-						path := c.Input.FilePath
-						if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
-							path = rel
-						}
-						progress("正在阅读 " + path)
+						progress("正在阅读 " + relative(dir, c.Input.FilePath))
+					case "Edit", "Write":
+						progress("正在修改 " + relative(dir, c.Input.FilePath))
 					case "Grep", "Glob":
 						progress("正在搜索 " + c.Input.Pattern)
 					case "StructuredOutput":
@@ -163,6 +166,13 @@ func readEvents(r io.Reader, dir string, progress func(string)) (*result, error)
 			return res, err
 		}
 	}
+}
+
+func relative(dir, path string) string {
+	if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
+		return rel
+	}
+	return path
 }
 
 func clean(s string) string {

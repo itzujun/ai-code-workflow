@@ -34,8 +34,8 @@ type Worker struct {
 }
 
 type Options struct {
-	Concurrency             int
-	CloneTimeout, AITimeout time.Duration
+	Concurrency  int
+	CloneTimeout time.Duration
 }
 
 var errCancelled = errors.New("需求已取消")
@@ -108,8 +108,6 @@ func (w *Worker) run(job *store.Job) {
 func (w *Worker) runRequirement(job *store.Job) {
 	parent, cancel := context.WithCancelCause(w.ctx)
 	defer cancel(nil)
-	ctx, stop := context.WithTimeout(parent, w.opts.AITimeout)
-	defer stop()
 	w.mu.Lock()
 	w.running[job.RequirementId] = cancel
 	w.mu.Unlock()
@@ -120,22 +118,19 @@ func (w *Worker) runRequirement(job *store.Job) {
 	}()
 
 	progress := func(text string) {
-		if err := w.store.SetProgress(ctx, job.Id, text); err != nil && ctx.Err() == nil {
+		if err := w.store.AddEvent(parent, job.Id, text); err != nil && parent.Err() == nil {
 			logx.Errorf("set progress: %v", err)
 		}
 	}
-	err := guard(job, func() error { return w.pipeline.Generate(ctx, job, progress) })
+	err := guard(job, func() error { return w.pipeline.Run(parent, job, progress) })
 	if err == nil || errors.Is(context.Cause(parent), errCancelled) {
 		return // 成功，或取消时已由 CancelRequirement 更新状态
 	}
 	msg := err.Error()
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		msg = fmt.Sprintf("AI 执行超过 %s，已终止", w.opts.AITimeout)
-	case errors.Is(err, context.Canceled):
+	if w.ctx.Err() != nil {
 		msg = stoppedMsg
 	}
-	w.finish(job, func(ctx context.Context) error { return w.store.FailJob(ctx, job.Id, msg) })
+	w.finish(job, func(ctx context.Context) error { return w.store.FailJob(ctx, job, msg) })
 }
 
 func (w *Worker) runClone(job *store.Job) {

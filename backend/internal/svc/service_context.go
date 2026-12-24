@@ -56,8 +56,10 @@ func New(c config.Config, s *store.Store, runner agent.Runner, dataDir string) *
 	return &ServiceContext{
 		Config: c,
 		Store:  s,
-		Worker: worker.New(s, pipeline.New(s, runner, filepath.Join(dataDir, "worktrees")), worker.Options{
-			Concurrency: c.Worker.Concurrency, CloneTimeout: c.Worker.CloneTimeout, AITimeout: c.AI.Timeout,
+		Worker: worker.New(s, pipeline.New(s, runner, pipeline.Options{
+			WorktreesDir: filepath.Join(dataDir, "worktrees"), AITimeout: c.AI.Timeout, CheckTimeout: c.Worker.CheckTimeout,
+		}), worker.Options{
+			Concurrency: c.Worker.Concurrency, CloneTimeout: c.Worker.CloneTimeout,
 		}),
 		ReposDir:  filepath.Join(dataDir, "repos"),
 		Auth:      middleware.NewAuthMiddleware(s).Handle,

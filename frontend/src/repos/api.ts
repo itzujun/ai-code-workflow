@@ -4,6 +4,7 @@ export type RepoKind = 'frontend' | 'backend' | 'fullstack';
 export type CloneStatus = 'pending' | 'cloning' | 'ready' | 'empty' | 'failed';
 
 export interface Commands {
+  format_cmd: string;
   build_cmd: string;
   lint_cmd: string;
   test_cmd: string;

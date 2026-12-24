@@ -20,6 +20,7 @@ const (
 	JobCloneRepo   = "clone_repo"
 	JobGeneratePRD = "generate_prd"
 	JobGenerateTD  = "generate_td"
+	JobCode        = "code"
 )
 
 var (
@@ -38,6 +39,7 @@ type Repo struct {
 	LocalPath     string    `db:"local_path"`
 	CloneStatus   string    `db:"clone_status"`
 	CloneError    string    `db:"clone_error"`
+	FormatCmd     string    `db:"format_cmd"`
 	BuildCmd      string    `db:"build_cmd"`
 	LintCmd       string    `db:"lint_cmd"`
 	TestCmd       string    `db:"test_cmd"`
@@ -49,7 +51,7 @@ type Repo struct {
 }
 
 const repoCols = `id, git_url, canonical_url, kind, default_branch, current_branch, local_path, clone_status,
-	clone_error, build_cmd, lint_cmd, test_cmd, scan_cmd, risk_rules, commit_docs, created_at, updated_at`
+	clone_error, format_cmd, build_cmd, lint_cmd, test_cmd, scan_cmd, risk_rules, commit_docs, created_at, updated_at`
 
 type Job struct {
 	Id            int64  `db:"id"`
@@ -70,9 +72,9 @@ type NewRepo struct {
 }
 
 type RepoSettings struct {
-	Kind, BuildCmd, LintCmd, TestCmd, ScanCmd string
-	RiskRules                                 []string
-	CommitDocs                                bool
+	Kind, FormatCmd, BuildCmd, LintCmd, TestCmd, ScanCmd string
+	RiskRules                                            []string
+	CommitDocs                                           bool
 }
 
 type Store struct{ conn sqlx.SqlConn }
@@ -117,9 +119,9 @@ func (s *Store) UpdateRepo(ctx context.Context, id int64, v RepoSettings) (*Repo
 		return nil, err
 	}
 	return queryRepo(ctx, s.conn, ErrNotFound, `UPDATE repos SET kind = $2, build_cmd = $3, lint_cmd = $4,
-		test_cmd = $5, scan_cmd = $6, risk_rules = $7::jsonb, commit_docs = $8, updated_at = now()
+		test_cmd = $5, scan_cmd = $6, risk_rules = $7::jsonb, commit_docs = $8, format_cmd = $9, updated_at = now()
 		WHERE id = $1 RETURNING `+repoCols,
-		id, v.Kind, v.BuildCmd, v.LintCmd, v.TestCmd, v.ScanCmd, rules, v.CommitDocs)
+		id, v.Kind, v.BuildCmd, v.LintCmd, v.TestCmd, v.ScanCmd, rules, v.CommitDocs, v.FormatCmd)
 }
 
 func (s *Store) SetCurrentBranch(ctx context.Context, id int64, branch string) (*Repo, error) {
@@ -198,6 +200,10 @@ func (s *Store) FailInterrupted(ctx context.Context) error {
 	return s.conn.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		if _, err := tx.ExecCtx(ctx, `UPDATE repos SET clone_status = 'failed', clone_error = $1, updated_at = now()
 			WHERE clone_status = 'cloning'`, msg); err != nil {
+			return err
+		}
+		if _, err := tx.ExecCtx(ctx, `UPDATE requirements SET status = 'coding', updated_at = now()
+			WHERE status = 'checking'`); err != nil {
 			return err
 		}
 		_, err := tx.ExecCtx(ctx, `UPDATE jobs SET status = 'failed', error = $1, finished_at = now()

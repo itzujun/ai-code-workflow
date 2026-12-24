@@ -12,12 +12,14 @@ const doc: Doc = {
 };
 const base: Detail = {
   requirement: {
-    id: 1, title: '截止日期', description: '支持截止日期', task_type: 'feature', risk_level: 'L2', status: 'clarifying',
-    repo_id: 3, repo: 'a/b', base_branch: 'main', work_branch: 'ai/req-1', created_by: '甲', created_at: '', updated_at: '',
+    id: 1, title: '截止日期', description: '支持截止日期', task_type: 'feature', risk_level: 'L2', risk_reason: '', status: 'clarifying',
+    repo_id: 3, repo: 'a/b', base_branch: 'main', work_branch: 'ai/req-1', head_sha: '', created_by: '甲', created_at: '', updated_at: '',
   },
   messages: [{ id: 1, stage: 'prd', role: 'assistant', author: 'AI', content: '已生成初稿', created_at: '' }],
   documents: [doc, { ...doc, id: 4, version: 1, content: '旧内容' }],
   test_cases: [],
+  check_runs: [],
+  events: [],
   job: { type: 'generate_prd', status: 'succeeded', error: '', progress: '' },
 };
 
@@ -95,4 +97,48 @@ test('新建需求时默认使用仓库的当前分支', async () => {
   expect(posted[0][1]).toEqual({
     title: '修复空标题', description: '标题为空也能保存', task_type: 'bugfix', risk_level: 'L1', repo_id: 3, base_branch: 'dev',
   });
+});
+
+const coded: Detail = {
+  ...base,
+  requirement: { ...base.requirement, status: 'reviewing', head_sha: 'abcdef1234567890' },
+  test_cases: [
+    { code: 'TC-1', ac_codes: ['AC-1'], title: '自动', priority: 'P0', kind: 'auto', preconditions: '', steps: ['a'], expected: 'b', test_ref: 'a::b', result: 'passed', note: '' },
+    { code: 'TC-2', ac_codes: ['AC-2'], title: '手工', priority: 'P1', kind: 'manual', preconditions: '', steps: ['a'], expected: 'b', test_ref: '', result: '', note: '' },
+  ],
+  job: { type: 'code', status: 'succeeded', error: '', progress: '' },
+};
+const diff = {
+  files: [{ path: 'a.go', additions: 1, deletions: 1 }, { path: 'b.go', additions: 1, deletions: 0 }],
+  patch: 'diff --git a/a.go b/a.go\n-old\n+new\ndiff --git a/b.go b/b.go\n+second\n',
+  truncated: false,
+};
+const getCoded = (url: string) => (url.endsWith('/diff') ? diff : coded);
+
+test('评审时按文件显示改动', async () => {
+  show(<RequirementPage id={1} />, getCoded);
+  await userEvent.click(await screen.findByText('b.go'));
+  expect(await screen.findByText('+second')).toBeInTheDocument();
+  expect(screen.queryByText('+new')).not.toBeInTheDocument();
+});
+
+test('手工用例失败时必须填写原因，自动用例不能标记', async () => {
+  show(<RequirementPage id={1} />, getCoded);
+  await userEvent.click(await screen.findByRole('tab', { name: /自测用例/ }));
+  expect(await screen.findAllByRole('button', { name: '失败' })).toHaveLength(1);
+  await userEvent.click(screen.getByRole('button', { name: '失败' }));
+  await userEvent.click(await screen.findByRole('button', { name: '保存' }));
+  expect(await screen.findByText('请填写原因')).toBeInTheDocument();
+  expect(posted).toHaveLength(0);
+  await userEvent.type(screen.getByLabelText('原因'), '颜色不对');
+  await userEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(posted).toEqual([['/api/requirements/1/test-cases/TC-2/runs', { result: 'failed', note: '颜色不对' }]]));
+});
+
+test('旧版本确认过的需求可以开始编码', async () => {
+  show(<RequirementPage id={1} />, () => ({
+    ...base, requirement: { ...base.requirement, status: 'coding' }, job: { ...base.job, type: 'generate_td' },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: '开始编码' }));
+  await waitFor(() => expect(posted[0][0]).toBe('/api/requirements/1/retry'));
 });

@@ -51,6 +51,8 @@ func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*type
 		Messages:    make([]types.Message, 0, len(msgs)),
 		Documents:   make([]types.Document, 0, len(docs)),
 		TestCases:   []types.TestCase{},
+		CheckRuns:   []types.CheckRun{},
+		Events:      []types.JobEvent{},
 	}
 	if job != nil {
 		resp.Job = &types.Job{Type: job.Type, Status: job.Status, Error: job.Error, Progress: job.Progress}
@@ -58,6 +60,22 @@ func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*type
 	for _, m := range msgs {
 		resp.Messages = append(resp.Messages, types.Message{Id: m.Id, Stage: m.Stage, Role: m.Role,
 			Author: m.Author, Content: m.Content, CreatedAt: m.CreatedAt.Format(time.RFC3339)})
+	}
+	runs, err := s.CheckRuns(l.ctx, r.Id)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	for _, c := range runs {
+		resp.CheckRuns = append(resp.CheckRuns, types.CheckRun{Id: c.Id, Kind: c.Kind, Round: c.Round,
+			IsBaseline: c.IsBaseline, Command: c.Command, CommitSha: c.CommitSha, Passed: c.Passed, Output: c.Output,
+			DurationMs: c.DurationMs, CreatedAt: c.CreatedAt.Format(time.RFC3339)})
+	}
+	events, err := s.Events(l.ctx, r.Id)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	for _, e := range events {
+		resp.Events = append(resp.Events, types.JobEvent{Id: e.Id, Content: e.Content, CreatedAt: e.CreatedAt.Format(time.RFC3339)})
 	}
 	var td int64
 	for _, d := range docs {

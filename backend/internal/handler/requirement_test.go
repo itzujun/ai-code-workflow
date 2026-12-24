@@ -39,7 +39,7 @@ func result(doc string, questions []string, acs ...string) string {
 // fakeRunner 依次返回预设结果；没有预设时一直等待，直到被取消。
 type fakeRunner struct {
 	mu      sync.Mutex
-	results []any // string 或 error
+	results []any // string、error，或修改代码后返回结果的函数
 	reqs    []agent.Request
 	stopped chan struct{}
 }
@@ -63,6 +63,8 @@ func (f *fakeRunner) Run(ctx context.Context, req agent.Request, _ func(string))
 		return json.RawMessage(v), nil
 	case error:
 		return nil, v
+	case func(string) string:
+		return json.RawMessage(v(req.Dir)), nil
 	}
 	<-ctx.Done()
 	close(f.stopped)
@@ -188,7 +190,7 @@ func TestRequirementToConfirmedTD(t *testing.T) {
 		t.Fatal(err)
 	}
 	api.want(200, "POST", "/api/requirements/1/approvals", approve(d))
-	if d = api.detail(); d.Requirement.Status != "coding" || !d.Documents[0].Confirmed {
+	if d = api.waitJob("running"); d.Requirement.Status != "coding" || !d.Documents[0].Confirmed {
 		t.Fatalf("not confirmed %+v", d.Requirement)
 	}
 	api.want(409, "POST", "/api/requirements/1/messages", `{"content":"x"}`)

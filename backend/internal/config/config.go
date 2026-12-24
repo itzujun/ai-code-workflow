@@ -28,6 +28,7 @@ type AIConf struct {
 type WorkerConf struct {
 	Concurrency  int           `json:",default=4,range=[1:16]"`
 	CloneTimeout time.Duration `json:",default=30m"`
+	CheckTimeout time.Duration `json:",default=15m"` // 单条检查命令的超时时间
 }
 
 // ResolveDataDir 返回运行数据目录的绝对路径。

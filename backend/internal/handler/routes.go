@@ -150,6 +150,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: requirement.CancelHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodGet,
+					Path:    "/requirements/:id/diff",
+					Handler: requirement.GetDiffHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodPost,
 					Path:    "/requirements/:id/documents",
 					Handler: requirement.SaveDocumentHandler(serverCtx),
@@ -168,6 +173,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/requirements/:id/retry",
 					Handler: requirement.RetryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/requirements/:id/test-cases/:code/runs",
+					Handler: requirement.MarkCaseHandler(serverCtx),
 				},
 			}...,
 		),

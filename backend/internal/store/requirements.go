@@ -14,10 +14,14 @@ const (
 	StatusClarifying = "clarifying"
 	StatusPlanning   = "planning"
 	StatusCoding     = "coding"
+	StatusChecking   = "checking"
+	StatusReviewing  = "reviewing"
 	StatusCancelled  = "cancelled"
 
 	DocPRD = "prd"
 	DocTD  = "td"
+
+	StageCode = "code"
 )
 
 var (
@@ -25,6 +29,7 @@ var (
 	ErrStale        = errors.New("document is not the latest version")
 	ErrQuestions    = errors.New("document has open questions")
 	ErrNoTestCmd    = errors.New("repository has no test command")
+	ErrNoScanCmd    = errors.New("repository has no scan command")
 	ErrBranchInUse  = errors.New("branch is used by another requirement")
 	ErrNothingRetry = errors.New("no failed job")
 )
@@ -35,31 +40,37 @@ type Requirement struct {
 	Description string    `db:"description"`
 	TaskType    string    `db:"task_type"`
 	RiskLevel   string    `db:"risk_level"`
+	RiskReason  string    `db:"risk_reason"`
 	Status      string    `db:"status"`
 	RepoId      int64     `db:"repo_id"`
 	Repo        string    `db:"canonical_url"`
 	RepoPath    string    `db:"local_path"`
 	TestCmd     string    `db:"test_cmd"`
+	ScanCmd     string    `db:"scan_cmd"`
 	BaseBranch  string    `db:"base_branch"`
 	WorkBranch  string    `db:"branch"`
+	BaseSha     string    `db:"base_sha"`
+	HeadSha     string    `db:"head_sha"`
 	CreatedBy   string    `db:"display_name"`
 	CreatedAt   time.Time `db:"created_at"`
 	UpdatedAt   time.Time `db:"updated_at"`
 }
 
-// Stage 返回当前可以对话和编辑的文档类型，其他状态返回空字符串。
+// Stage 返回当前阶段：prd、td 或 code；终态返回空字符串。
 func (r *Requirement) Stage() string {
 	switch r.Status {
 	case StatusClarifying:
 		return DocPRD
 	case StatusPlanning:
 		return DocTD
+	case StatusCoding, StatusChecking, StatusReviewing:
+		return StageCode
 	}
 	return ""
 }
 
-const reqSelect = `SELECT r.id, r.title, r.description, r.task_type, r.risk_level, r.status, rr.repo_id,
-	p.canonical_url, p.local_path, p.test_cmd, rr.base_branch, rr.branch, u.display_name, r.created_at, r.updated_at
+const reqSelect = `SELECT r.id, r.title, r.description, r.task_type, r.risk_level, r.risk_reason, r.status, rr.repo_id,
+	p.canonical_url, p.local_path, p.test_cmd, p.scan_cmd, rr.base_branch, rr.branch, rr.base_sha, rr.head_sha, u.display_name, r.created_at, r.updated_at
 	FROM requirements r
 	JOIN requirement_repos rr ON rr.requirement_id = r.id AND rr.is_target
 	JOIN repos p ON p.id = rr.repo_id
@@ -105,6 +116,9 @@ type TestCase struct {
 	Preconditions string   `json:"preconditions"`
 	Steps         []string `json:"steps"`
 	Expected      string   `json:"expected"`
+	TestRef       string   `json:"test_ref"`
+	Result        string   `json:"result"` // 当前代码版本的结果
+	Note          string   `json:"note"`
 }
 
 // Generated 是一次 AI 生成的结果。
@@ -174,8 +188,14 @@ func (s *Store) Documents(ctx context.Context, reqID int64) ([]Document, error) 
 
 func (s *Store) TestCases(ctx context.Context, docID int64) ([]TestCase, error) {
 	var raw string
-	err := s.conn.QueryRowCtx(ctx, &raw, `SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.id), '[]')::text
-		FROM test_cases t WHERE document_id = $1`, docID)
+	err := s.conn.QueryRowCtx(ctx, &raw, `SELECT COALESCE(jsonb_agg(to_jsonb(t) ||
+			jsonb_build_object('result', COALESCE(x.result, ''), 'note', COALESCE(x.note, '')) ORDER BY t.id), '[]')::text
+		FROM test_cases t
+		JOIN documents d ON d.id = t.document_id
+		JOIN requirement_repos rr ON rr.requirement_id = d.requirement_id AND rr.is_target
+		LEFT JOIN LATERAL (SELECT result, note FROM test_case_runs
+			WHERE test_case_id = t.id AND commit_sha = rr.head_sha ORDER BY id DESC LIMIT 1) x ON true
+		WHERE t.document_id = $1`, docID)
 	if err != nil {
 		return nil, err
 	}
@@ -195,6 +215,11 @@ func (s *Store) AddMessage(ctx context.Context, reqID, userID int64, content str
 			VALUES ($1, $2, 'user', $3, $4)`, reqID, r.Stage(), content, userID); err != nil {
 			return err
 		}
+		if r.Stage() == StageCode {
+			if err := setStatus(ctx, tx, reqID, StatusCoding); err != nil {
+				return err
+			}
+		}
 		return enqueue(ctx, tx, reqID, jobFor(r.Stage()))
 	})
 }
@@ -202,6 +227,9 @@ func (s *Store) AddMessage(ctx context.Context, reqID, userID int64, content str
 // SaveUserEdit 把人工编辑保存为新版本。check 用于校验内容，参数为文档类型。
 func (s *Store) SaveUserEdit(ctx context.Context, reqID, userID, baseID int64, content string, check func(docType string) error) error {
 	return s.idle(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
+		if r.Stage() == StageCode {
+			return ErrState
+		}
 		if err := check(r.Stage()); err != nil {
 			return err
 		}
@@ -227,6 +255,9 @@ func (s *Store) SaveUserEdit(ctx context.Context, reqID, userID, baseID int64, c
 // Approve 确认当前阶段的最新文档并进入下一阶段。
 func (s *Store) Approve(ctx context.Context, reqID, userID, docID int64) error {
 	return s.idle(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
+		if r.Stage() == StageCode {
+			return ErrState
+		}
 		doc, err := latestDocument(ctx, tx, reqID, r.Stage())
 		if err != nil {
 			return err
@@ -249,6 +280,9 @@ func (s *Store) Approve(ctx context.Context, reqID, userID, docID int64) error {
 			if r.TestCmd == "" {
 				return ErrNoTestCmd
 			}
+			if r.RiskLevel == "L3" && r.ScanCmd == "" {
+				return ErrNoScanCmd
+			}
 			next = StatusCoding
 		}
 		if _, err := tx.ExecCtx(ctx, `UPDATE documents SET confirmed_at = now() WHERE id = $1`, docID); err != nil {
@@ -258,8 +292,11 @@ func (s *Store) Approve(ctx context.Context, reqID, userID, docID int64) error {
 			VALUES ($1, $2, 'approve', $3, $4)`, reqID, doc.Type, docID, userID); err != nil {
 			return err
 		}
-		if err := setStatus(ctx, tx, reqID, next); err != nil || next != StatusPlanning {
+		if err := setStatus(ctx, tx, reqID, next); err != nil {
 			return err
+		}
+		if next == StatusCoding {
+			return enqueue(ctx, tx, reqID, JobCode)
 		}
 		return enqueue(ctx, tx, reqID, JobGenerateTD)
 	})
@@ -279,24 +316,26 @@ func (s *Store) Reopen(ctx context.Context, reqID, userID int64) error {
 	})
 }
 
-// RetryJob 重新执行最近失败的任务。
+// RetryJob 重新执行最近失败的任务，或启动尚未开始的编码任务。
 func (s *Store) RetryJob(ctx context.Context, reqID int64) error {
 	return s.idle(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
 		job, err := latestJob(ctx, tx, reqID)
 		if err != nil {
 			return err
 		}
-		if job == nil || job.Status != "failed" || job.Type != jobFor(r.Stage()) {
+		want := jobFor(r.Stage())
+		notStarted := r.Status == StatusCoding && (job == nil || job.Type != JobCode)
+		if !notStarted && (job == nil || job.Status != "failed" || job.Type != want) {
 			return ErrNothingRetry
 		}
-		return enqueue(ctx, tx, reqID, job.Type)
+		return enqueue(ctx, tx, reqID, want)
 	})
 }
 
 // CancelRequirement 取消需求；正在执行的任务由调用方通知 worker 终止。
 func (s *Store) CancelRequirement(ctx context.Context, reqID int64) error {
 	return s.locked(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
-		if r.Stage() == "" && r.Status != StatusCoding {
+		if r.Stage() == "" {
 			return ErrState
 		}
 		if _, err := tx.ExecCtx(ctx, `UPDATE jobs SET status = 'failed', error = '需求已取消', finished_at = now()
@@ -307,16 +346,25 @@ func (s *Store) CancelRequirement(ctx context.Context, reqID int64) error {
 	})
 }
 
-func (s *Store) SetProgress(ctx context.Context, jobID int64, text string) error {
-	_, err := s.conn.ExecCtx(ctx, `UPDATE jobs SET progress = $2 WHERE id = $1 AND status = 'running'`, jobID, text)
+// AddEvent 更新任务进度，并追加一条日志。
+func (s *Store) AddEvent(ctx context.Context, jobID int64, text string) error {
+	_, err := s.conn.ExecCtx(ctx, `WITH j AS (UPDATE jobs SET progress = $2 WHERE id = $1 AND status = 'running' RETURNING id)
+		INSERT INTO job_events (job_id, content) SELECT id, $2 FROM j`, jobID, text)
 	return err
 }
 
 // FailJob 标记需求任务失败；任务已被取消时不做修改。
-func (s *Store) FailJob(ctx context.Context, jobID int64, msg string) error {
-	_, err := s.conn.ExecCtx(ctx, `UPDATE jobs SET status = 'failed', error = $2, finished_at = now()
-		WHERE id = $1 AND status = 'running'`, jobID, msg)
-	return err
+func (s *Store) FailJob(ctx context.Context, job *Job, msg string) error {
+	return s.locked(ctx, job.RequirementId, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
+		if _, err := tx.ExecCtx(ctx, `UPDATE jobs SET status = 'failed', error = $2, finished_at = now()
+			WHERE id = $1 AND status = 'running'`, job.Id, msg); err != nil {
+			return err
+		}
+		if r.Status == StatusChecking {
+			return setStatus(ctx, tx, r.Id, StatusCoding)
+		}
+		return nil
+	})
 }
 
 // SaveGenerated 保存 AI 结果并完成任务。任务已被取消时返回 ErrState，不保存任何内容。
@@ -368,7 +416,7 @@ func (s *Store) locked(ctx context.Context, reqID int64, fn func(context.Context
 	})
 }
 
-// idle 在 locked 的基础上，要求处于 PRD 或 TD 阶段且没有活动任务。
+// idle 在 locked 的基础上，要求需求未结束且没有活动任务。
 func (s *Store) idle(ctx context.Context, reqID int64, fn func(context.Context, sqlx.Session, *Requirement) error) error {
 	return s.locked(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
 		if r.Stage() == "" {
@@ -391,6 +439,8 @@ func jobFor(stage string) string {
 		return JobGeneratePRD
 	case DocTD:
 		return JobGenerateTD
+	case StageCode:
+		return JobCode
 	}
 	return ""
 }

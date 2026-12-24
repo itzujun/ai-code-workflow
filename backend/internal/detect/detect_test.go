@@ -13,9 +13,9 @@ func TestSuggest(t *testing.T) {
 		want  Commands
 	}{
 		{"unknown", nil, Commands{}},
-		{"go", map[string]string{"go.mod": ""}, Commands{"go build ./...", "go vet ./...", "go test ./...", "govulncheck ./..."}},
+		{"go", map[string]string{"go.mod": ""}, Commands{"go mod tidy && gofmt -w .", "go build ./...", "go vet ./...", "go test ./...", "govulncheck ./..."}},
 		{"pnpm", map[string]string{"pnpm-lock.yaml": "", "package.json": `{"scripts":{"build":"x","test":"y"}}`},
-			Commands{"pnpm install --frozen-lockfile && pnpm run build", "", "pnpm run test", "pnpm audit --prod"}},
+			Commands{"pnpm install --no-frozen-lockfile", "pnpm install --frozen-lockfile && pnpm run build", "", "pnpm run test", "pnpm audit --prod"}},
 		{"broken package.json", map[string]string{"package.json": "{"}, Commands{}},
 	}
 	for _, c := range cases {

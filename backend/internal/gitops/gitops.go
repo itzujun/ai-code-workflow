@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -127,6 +128,96 @@ func EnsureWorktree(ctx context.Context, repoDir, dest, base string) error {
 	}
 	_, err := run(ctx, repoDir, "worktree", "add", "--detach", dest, ref)
 	return err
+}
+
+// StartBranch 让 worktree 停在工作分支上，不存在时从远程 base 创建。返回分叉点的提交。
+// 已经在工作分支上时不移动，保留之前的提交和未提交的改动。
+func StartBranch(ctx context.Context, repoDir, dest, base, branch string) (string, error) {
+	current := ""
+	if _, err := os.Stat(dest); err == nil {
+		out, err := run(ctx, dest, "branch", "--show-current")
+		if err != nil {
+			return "", err
+		}
+		current = strings.TrimSpace(out)
+	}
+	if current != branch {
+		if err := EnsureWorktree(ctx, repoDir, dest, base); err != nil {
+			return "", err
+		}
+		args := []string{"switch", "-c", branch}
+		if _, err := run(ctx, dest, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+			args = []string{"switch", branch}
+		} else if _, err := run(ctx, dest, "show-ref", "--verify", "--quiet", "refs/remotes/origin/"+branch); err == nil {
+			return "", fmt.Errorf("远程已经存在分支 %s，为避免覆盖他人的代码，已停止", branch)
+		}
+		if _, err := run(ctx, dest, args...); err != nil {
+			return "", err
+		}
+	}
+	out, err := run(ctx, dest, "merge-base", "HEAD", "refs/remotes/origin/"+base)
+	return strings.TrimSpace(out), err
+}
+
+func Head(ctx context.Context, dir string) (string, error) {
+	out, err := run(ctx, dir, "rev-parse", "HEAD")
+	return strings.TrimSpace(out), err
+}
+
+// Dirty 表示有未提交的改动，包括新文件。
+func Dirty(ctx context.Context, dir string) (bool, error) {
+	out, err := run(ctx, dir, "status", "--porcelain")
+	return strings.TrimSpace(out) != "", err
+}
+
+// CommitAll 提交所有改动；没有改动时不产生提交。
+func CommitAll(ctx context.Context, dir, message string) error {
+	if _, err := run(ctx, dir, "add", "-A"); err != nil {
+		return err
+	}
+	if dirty, err := Dirty(ctx, dir); err != nil || !dirty {
+		return err
+	}
+	_, err := run(ctx, dir, "commit", "-m", message)
+	return err
+}
+
+// DiscardChanges 清除检查命令产生的改动和文件，保留被 .gitignore 忽略的依赖目录。
+// 只能在改动已全部提交后调用。
+func DiscardChanges(ctx context.Context, dir string) error {
+	if _, err := run(ctx, dir, "reset", "--hard", "HEAD"); err != nil {
+		return err
+	}
+	_, err := run(ctx, dir, "clean", "-fd")
+	return err
+}
+
+type FileStat struct {
+	Path                 string
+	Additions, Deletions int64
+}
+
+// DiffStat 返回 from 到 to 之间改动的文件；二进制文件的行数为 0。
+func DiffStat(ctx context.Context, dir, from, to string) ([]FileStat, error) {
+	out, err := run(ctx, dir, "diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", from, to)
+	if err != nil {
+		return nil, err
+	}
+	files := []FileStat{}
+	for _, line := range strings.Split(out, "\x00") {
+		f := strings.SplitN(line, "\t", 3)
+		if len(f) != 3 {
+			continue
+		}
+		add, _ := strconv.ParseInt(f[0], 10, 64)
+		del, _ := strconv.ParseInt(f[1], 10, 64)
+		files = append(files, FileStat{Path: f[2], Additions: add, Deletions: del})
+	}
+	return files, nil
+}
+
+func Diff(ctx context.Context, dir, from, to string) (string, error) {
+	return run(ctx, dir, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", from, to)
 }
 
 // ValidBranchName 按 git 的规则检查新分支名。

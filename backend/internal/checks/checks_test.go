@@ -1,0 +1,40 @@
+package checks
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRun(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "leak")
+	ctx, dir := context.Background(), t.TempDir()
+	run := func(cmd string, d time.Duration) Result {
+		t.Helper()
+		r, err := Run(ctx, dir, cmd, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := run(`echo "ok$DEEPSEEK_API_KEY"`, time.Minute); !r.Passed || r.Output != "ok" {
+		t.Fatalf("%+v", r)
+	}
+	if r := run("echo out; echo err >&2; exit 3", time.Minute); r.Passed || !strings.Contains(r.Output, "err") || !strings.Contains(r.Output, "3") {
+		t.Fatalf("%+v", r)
+	}
+	if r := run("yes line | head -c 200000; echo; echo end; exit 1", time.Minute); len(r.Output) > maxOutput+200 || !strings.Contains(r.Output, "end") {
+		t.Fatalf("output length %d", len(r.Output))
+	}
+	start := time.Now()
+	if r := run("sleep 30 & sleep 30", 200*time.Millisecond); r.Passed || !strings.Contains(r.Output, "已终止") || time.Since(start) > 5*time.Second {
+		t.Fatalf("%+v", r)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := Run(cancelled, dir, "true", time.Minute); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

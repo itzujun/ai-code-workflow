@@ -1,0 +1,147 @@
+package handler_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/itzujun/ai-code-workflow/backend/internal/store"
+	"github.com/itzujun/ai-code-workflow/backend/internal/types"
+)
+
+// startCoding 把需求推进到确认 TD。检查命令：feature.txt 的内容为 good 时测试通过。
+func startCoding(t *testing.T, repo store.RepoSettings, coder ...any) (*client, *fakeRunner, *store.Store) {
+	t.Helper()
+	api, f, s := setupRequirement(t)
+	repo.Kind = "backend"
+	if _, err := s.UpdateRepo(t.Context(), 1, repo); err != nil {
+		t.Fatal(err)
+	}
+	f.push(result(prdDoc, nil))
+	api.want(200, "POST", "/api/requirements", newReq)
+	d := api.waitJob("succeeded")
+	td := result(tdDoc, nil, "AC-1", "AC-2")
+	i := strings.LastIndex(td, `"kind":"auto"`) // TC-2 改为手工用例
+	f.push(td[:i] + `"kind":"manual"` + td[i+len(`"kind":"auto"`):])
+	api.want(200, "POST", "/api/requirements/1/approvals", body(map[string]any{"document_id": d.Documents[0].Id}))
+	d = api.waitJob("succeeded")
+	f.push(coder...)
+	api.want(200, "POST", "/api/requirements/1/approvals", body(map[string]any{"document_id": d.Documents[0].Id}))
+	return api, f, s
+}
+
+const testCmd = `[ ! -f feature.txt ] || grep -q good feature.txt || { echo "want good"; exit 1; }; echo junk > junk.txt`
+
+func edit(path, content string) func(string) string {
+	return func(dir string) string {
+		full := filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			panic(err)
+		}
+		for p, c := range map[string]string{full: content, filepath.Join(dir, "main_test.go"): "func TestFeature() {}\n"} {
+			if err := os.WriteFile(p, []byte(c), 0o600); err != nil {
+				panic(err)
+			}
+		}
+		return `{"summary":"改好了","tests":[{"code":"TC-1","file":"main_test.go","name":"TestFeature"}]}`
+	}
+}
+
+func TestCodingFixesFailureThenManualCase(t *testing.T) {
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: testCmd, FormatCmd: "echo tidy >> formatted.txt", CommitDocs: true},
+		edit("feature.txt", "bad"), edit("feature.txt", "good"))
+	d := api.waitJob("succeeded")
+	if d.Requirement.Status != "reviewing" || d.Requirement.HeadSha == "" {
+		t.Fatalf("unexpected requirement %+v", d.Requirement)
+	}
+	if !strings.Contains(f.last().Prompt, "want good") || !f.last().Write {
+		t.Fatal("AI did not receive the failure output")
+	}
+	if n := len(d.CheckRuns); n != 5 || !d.CheckRuns[n-1].IsBaseline || d.CheckRuns[2].Passed || !d.CheckRuns[0].Passed {
+		t.Fatalf("unexpected check runs %+v", d.CheckRuns)
+	}
+	if len(d.Events) == 0 || d.TestCases[0].Result != "passed" || d.TestCases[1].Result != "" {
+		t.Fatalf("unexpected cases %+v", d.TestCases)
+	}
+
+	var diff types.DiffResp
+	api.call("GET", "/api/requirements/1/diff", "", &diff)
+	var paths []string
+	for _, x := range diff.Files {
+		paths = append(paths, x.Path)
+	}
+	want := "docs/requirements/req-1/PRD.md docs/requirements/req-1/TD.md docs/requirements/req-1/TEST_CASES.md feature.txt formatted.txt main_test.go"
+	if got := strings.Join(paths, " "); got != want { // 检查命令产生的 junk.txt 不应提交
+		t.Fatalf("diff files %s", got)
+	}
+	if !strings.Contains(diff.Patch, "+good") {
+		t.Fatalf("patch %s", diff.Patch)
+	}
+
+	api.want(404, "POST", "/api/requirements/1/test-cases/TC-1/runs", `{"result":"passed"}`) // 自动用例不能手工标记
+	api.want(400, "POST", "/api/requirements/1/test-cases/TC-2/runs", `{"result":"failed"}`)
+	api.want(200, "POST", "/api/requirements/1/test-cases/TC-2/runs", `{"result":"passed"}`)
+	if d = api.detail(); d.TestCases[1].Result != "passed" {
+		t.Fatalf("manual result not saved %+v", d.TestCases[1])
+	}
+
+	// 提出修改意见后，代码变化，手工结果过期
+	f.push(edit("feature.txt", "good v2"))
+	api.want(200, "POST", "/api/requirements/1/messages", `{"content":"换个写法"}`)
+	d = api.waitJob("succeeded")
+	if !strings.Contains(f.last().Prompt, "换个写法") || d.TestCases[0].Result != "passed" || d.TestCases[1].Result != "" {
+		t.Fatalf("unexpected cases after change %+v", d.TestCases)
+	}
+}
+
+func TestBaselineFailureStopsBeforeAI(t *testing.T) {
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: "echo broken; exit 1"})
+	d := api.waitJob("failed")
+	if !strings.Contains(d.Job.Error, "本身没有通过检查") || f.count() != 2 {
+		t.Fatalf("error %q, AI calls %d", d.Job.Error, f.count())
+	}
+}
+
+func TestFixLimitAndRetryWithoutAI(t *testing.T) {
+	flag := filepath.Join(t.TempDir(), "ok")
+	bad := edit("feature.txt", "bad")
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: `[ ! -f feature.txt ] || [ -f ` + flag + ` ]`}, bad, edit("feature.txt", "b1"), edit("feature.txt", "b2"), edit("feature.txt", "b3"))
+	d := api.waitJob("failed")
+	if !strings.Contains(d.Job.Error, "3 轮") || d.Requirement.Status != "coding" {
+		t.Fatalf("%q %s", d.Job.Error, d.Requirement.Status)
+	}
+	calls := f.count()
+	// 环境问题解决后，重试只重新检查，不再调用 AI
+	if err := os.WriteFile(flag, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	api.want(200, "POST", "/api/requirements/1/retry", "")
+	if d = api.waitJob("succeeded"); d.Requirement.Status != "reviewing" || f.count() != calls {
+		t.Fatalf("status %s, AI calls %d", d.Requirement.Status, f.count()-calls)
+	}
+}
+
+func TestRiskPathStopsAutoFix(t *testing.T) {
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: testCmd, RiskRules: []string{"migration"}},
+		func(dir string) string { edit("feature.txt", "bad")(dir); return edit("db/Migrations/1.sql", "x")(dir) })
+	d := api.waitJob("failed")
+	if d.Requirement.RiskLevel != "L3" || !strings.Contains(d.Requirement.RiskReason, "db/Migrations/1.sql") {
+		t.Fatalf("risk not raised %+v", d.Requirement)
+	}
+	if !strings.Contains(d.Job.Error, "不自动修复") || f.count() != 3 {
+		t.Fatalf("%q, AI calls %d", d.Job.Error, f.count())
+	}
+}
+
+func TestMissingTestIsReported(t *testing.T) {
+	noTest := func(dir string) string {
+		edit("feature.txt", "good")(dir)
+		return `{"summary":"x","tests":[{"code":"TC-1","file":"../../etc/hosts","name":"localhost"}]}`
+	}
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: "true"}, noTest, edit("feature.txt", "good"))
+	d := api.waitJob("succeeded")
+	if !strings.Contains(f.last().Prompt, "TC-1") || !strings.Contains(f.last().Prompt, "对应的测试不存在") || d.TestCases[0].TestRef != "main_test.go::TestFeature" {
+		t.Fatalf("missing test was accepted: %+v", d.TestCases[0])
+	}
+}

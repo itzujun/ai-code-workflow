@@ -16,13 +16,14 @@ const base: Repo = {
   local_path: '/x',
   clone_status: 'ready',
   clone_error: '',
+  format_cmd: '',
   build_cmd: '',
   lint_cmd: 'custom lint',
   test_cmd: '',
   scan_cmd: '',
   risk_rules: ['auth'],
   commit_docs: true,
-  suggested: { build_cmd: 'go build ./...', lint_cmd: 'go vet ./...', test_cmd: 'go test ./...', scan_cmd: '' },
+  suggested: { format_cmd: 'gofmt -w .', build_cmd: 'go build ./...', lint_cmd: 'go vet ./...', test_cmd: 'go test ./...', scan_cmd: '' },
   created_at: '',
   updated_at: '',
 };
@@ -79,6 +80,7 @@ test('建议值只填充空白命令', async () => {
   await waitFor(() => expect(callsOf('PUT')).toHaveLength(1));
   expect(JSON.parse(String(callsOf('PUT')[0][1]?.body))).toEqual({
     kind: 'backend',
+    format_cmd: 'gofmt -w .',
     build_cmd: 'go build ./...',
     lint_cmd: 'custom lint',
     test_cmd: 'go test ./...',

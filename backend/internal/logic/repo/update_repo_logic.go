@@ -25,7 +25,7 @@ func NewUpdateRepoLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Update
 }
 
 func (l *UpdateRepoLogic) UpdateRepo(req *types.UpdateRepoReq) (*types.Repo, error) {
-	if err := cleanCommands(&req.BuildCmd, &req.LintCmd, &req.TestCmd, &req.ScanCmd); err != nil {
+	if err := cleanCommands(&req.FormatCmd, &req.BuildCmd, &req.LintCmd, &req.TestCmd, &req.ScanCmd); err != nil {
 		return nil, err
 	}
 	rules, err := cleanRules(req.RiskRules)
@@ -33,7 +33,7 @@ func (l *UpdateRepoLogic) UpdateRepo(req *types.UpdateRepoReq) (*types.Repo, err
 		return nil, err
 	}
 	r, err := l.svcCtx.Store.UpdateRepo(l.ctx, req.Id, store.RepoSettings{
-		Kind: req.Kind, BuildCmd: req.BuildCmd, LintCmd: req.LintCmd, TestCmd: req.TestCmd,
+		Kind: req.Kind, FormatCmd: req.FormatCmd, BuildCmd: req.BuildCmd, LintCmd: req.LintCmd, TestCmd: req.TestCmd,
 		ScanCmd: req.ScanCmd, RiskRules: rules, CommitDocs: req.CommitDocs,
 	})
 	if err != nil {

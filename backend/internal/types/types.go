@@ -24,6 +24,19 @@ type ChangePasswordReq struct {
 	NewPassword string `json:"new_password"`
 }
 
+type CheckRun struct {
+	Id         int64  `json:"id"`
+	Kind       string `json:"kind"`
+	Round      int64  `json:"round"`
+	IsBaseline bool   `json:"is_baseline"`
+	Command    string `json:"command"`
+	CommitSha  string `json:"commit_sha"`
+	Passed     bool   `json:"passed"`
+	Output     string `json:"output"`
+	DurationMs int64  `json:"duration_ms"`
+	CreatedAt  string `json:"created_at"`
+}
+
 type CreateRepoReq struct {
 	GitUrl string `json:"git_url"`
 	Kind   string `json:"kind,options=frontend|backend|fullstack"`
@@ -46,6 +59,18 @@ type CreateUserReq struct {
 	Role        string `json:"role,options=admin|member"`
 }
 
+type DiffFile struct {
+	Path      string `json:"path"`
+	Additions int64  `json:"additions"`
+	Deletions int64  `json:"deletions"`
+}
+
+type DiffResp struct {
+	Files     []DiffFile `json:"files"`
+	Patch     string     `json:"patch"`
+	Truncated bool       `json:"truncated"`
+}
+
 type Document struct {
 	Id        int64    `json:"id"`
 	Type      string   `json:"type"`
@@ -64,6 +89,12 @@ type Job struct {
 	Progress string `json:"progress"`
 }
 
+type JobEvent struct {
+	Id        int64  `json:"id"`
+	Content   string `json:"content"`
+	CreatedAt string `json:"created_at"`
+}
+
 type ListReposResp struct {
 	Items []Repo `json:"items"`
 }
@@ -79,6 +110,13 @@ type ListUsersResp struct {
 type LoginReq struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+}
+
+type MarkCaseReq struct {
+	Id     int64  `path:"id"`
+	Code   string `path:"code"`
+	Result string `json:"result,options=passed|failed|skipped"`
+	Note   string `json:"note,optional"`
 }
 
 type Message struct {
@@ -100,6 +138,7 @@ type Repo struct {
 	LocalPath     string            `json:"local_path"`
 	CloneStatus   string            `json:"clone_status"`
 	CloneError    string            `json:"clone_error"`
+	FormatCmd     string            `json:"format_cmd"`
 	BuildCmd      string            `json:"build_cmd"`
 	LintCmd       string            `json:"lint_cmd"`
 	TestCmd       string            `json:"test_cmd"`
@@ -121,11 +160,13 @@ type Requirement struct {
 	Description string `json:"description"`
 	TaskType    string `json:"task_type"`
 	RiskLevel   string `json:"risk_level"`
+	RiskReason  string `json:"risk_reason"`
 	Status      string `json:"status"`
 	RepoId      int64  `json:"repo_id"`
 	Repo        string `json:"repo"`
 	BaseBranch  string `json:"base_branch"`
 	WorkBranch  string `json:"work_branch"`
+	HeadSha     string `json:"head_sha"`
 	CreatedBy   string `json:"created_by"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
@@ -137,6 +178,8 @@ type RequirementDetail struct {
 	Documents   []Document  `json:"documents"`  // 所有版本，新版本在前
 	TestCases   []TestCase  `json:"test_cases"` // 最新 TD 的自测用例
 	Job         *Job        `json:"job"`
+	CheckRuns   []CheckRun  `json:"check_runs"` // 新的在前
+	Events      []JobEvent  `json:"events"`     // 最近任务的日志
 }
 
 type RequirementIdReq struct {
@@ -166,10 +209,11 @@ type SetupReq struct {
 }
 
 type SuggestedCommands struct {
-	BuildCmd string `json:"build_cmd"`
-	LintCmd  string `json:"lint_cmd"`
-	TestCmd  string `json:"test_cmd"`
-	ScanCmd  string `json:"scan_cmd"`
+	FormatCmd string `json:"format_cmd"`
+	BuildCmd  string `json:"build_cmd"`
+	LintCmd   string `json:"lint_cmd"`
+	TestCmd   string `json:"test_cmd"`
+	ScanCmd   string `json:"scan_cmd"`
 }
 
 type SwitchBranchReq struct {
@@ -187,11 +231,15 @@ type TestCase struct {
 	Preconditions string   `json:"preconditions"`
 	Steps         []string `json:"steps"`
 	Expected      string   `json:"expected"`
+	TestRef       string   `json:"test_ref"`
+	Result        string   `json:"result"` // 当前代码版本的结果，为空表示尚未验证
+	Note          string   `json:"note"`
 }
 
 type UpdateRepoReq struct {
 	Id         int64    `path:"id"`
 	Kind       string   `json:"kind,options=frontend|backend|fullstack"`
+	FormatCmd  string   `json:"format_cmd,optional"` // AI 改完代码后、提交前执行，用于格式化和更新依赖锁文件
 	BuildCmd   string   `json:"build_cmd"`
 	LintCmd    string   `json:"lint_cmd"`
 	TestCmd    string   `json:"test_cmd"`

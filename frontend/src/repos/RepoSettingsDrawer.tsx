@@ -3,6 +3,7 @@ import { Alert, Button, Drawer, Form, Input, Radio, Select, Switch } from 'antd'
 import { kindOptions, updateRepo, type Commands, type Repo, type RepoSettings } from './api';
 
 const commandFields: { name: keyof Commands; label: string; extra?: string }[] = [
+  { name: 'format_cmd', label: '整理命令', extra: 'AI 改完代码后、提交前执行，用于格式化和更新依赖锁文件' },
   { name: 'build_cmd', label: '编译命令' },
   { name: 'lint_cmd', label: 'Lint 命令' },
   { name: 'test_cmd', label: '测试命令', extra: '进入编码阶段前必须填写' },

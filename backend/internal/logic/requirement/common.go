@@ -16,9 +16,9 @@ const maxTextLen = 20_000
 
 func toRequirement(r *store.Requirement) *types.Requirement {
 	return &types.Requirement{
-		Id: r.Id, Title: r.Title, Description: r.Description, TaskType: r.TaskType, RiskLevel: r.RiskLevel,
+		Id: r.Id, Title: r.Title, Description: r.Description, TaskType: r.TaskType, RiskLevel: r.RiskLevel, RiskReason: r.RiskReason,
 		Status: r.Status, RepoId: r.RepoId, Repo: strings.TrimPrefix(r.Repo, "github.com/"),
-		BaseBranch: r.BaseBranch, WorkBranch: r.WorkBranch, CreatedBy: r.CreatedBy,
+		BaseBranch: r.BaseBranch, WorkBranch: r.WorkBranch, HeadSha: r.HeadSha, CreatedBy: r.CreatedBy,
 		CreatedAt: r.CreatedAt.Format(time.RFC3339), UpdatedAt: r.UpdatedAt.Format(time.RFC3339),
 	}
 }
@@ -51,6 +51,8 @@ func mapError(err error) error {
 		return apperr.Conflict("open_questions", "还有待确认的问题，请先在对话中回答")
 	case errors.Is(err, store.ErrNoTestCmd):
 		return apperr.Conflict("test_cmd_required", "请先在仓库管理中填写测试命令，再确认技术方案")
+	case errors.Is(err, store.ErrNoScanCmd):
+		return apperr.Conflict("scan_cmd_required", "L3 需求要求安全扫描，请先在仓库管理中填写安全扫描命令")
 	case errors.Is(err, store.ErrBranchInUse):
 		return apperr.Conflict("branch_in_use", "工作分支已被其他需求使用，请换一个名称")
 	case errors.Is(err, store.ErrNothingRetry):

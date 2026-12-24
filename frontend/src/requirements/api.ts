@@ -5,6 +5,8 @@ export type Status =
 export type TaskType = 'feature' | 'bugfix' | 'refactor' | 'test' | 'docs' | 'dependency';
 export type RiskLevel = 'L1' | 'L2' | 'L3';
 export type DocType = 'prd' | 'td';
+export type Stage = DocType | 'code';
+export type CaseResult = 'passed' | 'failed' | 'skipped' | '';
 
 export interface Requirement {
   id: number;
@@ -12,11 +14,13 @@ export interface Requirement {
   description: string;
   task_type: TaskType;
   risk_level: RiskLevel;
+  risk_reason: string;
   status: Status;
   repo_id: number;
   repo: string;
   base_branch: string;
   work_branch: string;
+  head_sha: string;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -24,7 +28,7 @@ export interface Requirement {
 
 export interface Message {
   id: number;
-  stage: DocType;
+  stage: Stage;
   role: 'user' | 'assistant';
   author: string;
   content: string;
@@ -51,6 +55,34 @@ export interface TestCase {
   preconditions: string;
   steps: string[];
   expected: string;
+  test_ref: string;
+  result: CaseResult;
+  note: string;
+}
+
+export interface CheckRun {
+  id: number;
+  kind: 'format' | 'build' | 'lint' | 'test' | 'scan' | 'cases';
+  round: number;
+  is_baseline: boolean;
+  command: string;
+  commit_sha: string;
+  passed: boolean;
+  output: string;
+  duration_ms: number;
+  created_at: string;
+}
+
+export interface JobEvent {
+  id: number;
+  content: string;
+  created_at: string;
+}
+
+export interface Diff {
+  files: { path: string; additions: number; deletions: number }[];
+  patch: string;
+  truncated: boolean;
 }
 
 export interface Detail {
@@ -58,6 +90,8 @@ export interface Detail {
   messages: Message[];
   documents: Doc[];
   test_cases: TestCase[];
+  check_runs: CheckRun[];
+  events: JobEvent[];
   job: { type: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; error: string; progress: string } | null;
 }
 
@@ -74,9 +108,9 @@ export interface NewRequirement {
 export const statusView: Record<Status, { label: string; color: string }> = {
   clarifying: { label: '需求澄清', color: 'processing' },
   planning: { label: '技术方案', color: 'processing' },
-  coding: { label: '待编码', color: 'warning' },
+  coding: { label: '编码', color: 'processing' },
   checking: { label: '检查中', color: 'processing' },
-  reviewing: { label: '评审中', color: 'processing' },
+  reviewing: { label: '待评审', color: 'warning' },
   merging: { label: '合并中', color: 'processing' },
   done: { label: '已完成', color: 'success' },
   blocked: { label: '受阻', color: 'error' },
@@ -101,3 +135,6 @@ export const saveDocument = (id: number, base_id: number, content: string) =>
   request<null>('POST', path(id, '/documents'), { base_id, content });
 export const approve = (id: number, document_id: number) => request<null>('POST', path(id, '/approvals'), { document_id });
 export const act = (id: number, action: 'reopen' | 'retry' | 'cancel') => request<null>('POST', path(id, `/${action}`));
+export const getDiff = (id: number) => request<Diff>('GET', path(id, '/diff'));
+export const markCase = (id: number, code: string, result: CaseResult, note = '') =>
+  request<null>('POST', path(id, `/test-cases/${code}/runs`), { result, note });

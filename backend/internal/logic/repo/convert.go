@@ -32,13 +32,13 @@ func toRepo(r *store.Repo) (*types.Repo, error) {
 		Id: r.Id, GitUrl: r.GitUrl, CanonicalUrl: r.CanonicalUrl, Kind: r.Kind,
 		DefaultBranch: r.DefaultBranch, CurrentBranch: r.CurrentBranch, LocalPath: r.LocalPath,
 		CloneStatus: r.CloneStatus, CloneError: r.CloneError,
-		BuildCmd: r.BuildCmd, LintCmd: r.LintCmd, TestCmd: r.TestCmd, ScanCmd: r.ScanCmd,
+		FormatCmd: r.FormatCmd, BuildCmd: r.BuildCmd, LintCmd: r.LintCmd, TestCmd: r.TestCmd, ScanCmd: r.ScanCmd,
 		RiskRules: rules, CommitDocs: r.CommitDocs,
 		CreatedAt: r.CreatedAt.Format(time.RFC3339), UpdatedAt: r.UpdatedAt.Format(time.RFC3339),
 	}
 	if r.CloneStatus == store.CloneReady {
 		s := detect.Suggest(r.LocalPath)
-		out.Suggested = types.SuggestedCommands{BuildCmd: s.Build, LintCmd: s.Lint, TestCmd: s.Test, ScanCmd: s.Scan}
+		out.Suggested = types.SuggestedCommands{FormatCmd: s.Format, BuildCmd: s.Build, LintCmd: s.Lint, TestCmd: s.Test, ScanCmd: s.Scan}
 	}
 	return out, nil
 }

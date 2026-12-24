@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/itzujun/ai-code-workflow/backend/internal/agent"
 	"github.com/itzujun/ai-code-workflow/backend/internal/gitops"
@@ -18,13 +19,18 @@ import (
 const maxAttempts = 3
 
 type Pipeline struct {
-	store        *store.Store
-	runner       agent.Runner
-	worktreesDir string
+	store  *store.Store
+	runner agent.Runner
+	opts   Options
 }
 
-func New(s *store.Store, r agent.Runner, worktreesDir string) *Pipeline {
-	return &Pipeline{store: s, runner: r, worktreesDir: worktreesDir}
+type Options struct {
+	WorktreesDir            string
+	AITimeout, CheckTimeout time.Duration // 单次 AI 执行、单条检查命令的超时时间
+}
+
+func New(s *store.Store, r agent.Runner, opts Options) *Pipeline {
+	return &Pipeline{store: s, runner: r, opts: opts}
 }
 
 type output struct {
@@ -34,18 +40,45 @@ type output struct {
 	TestCases []store.TestCase `json:"test_cases"`
 }
 
-// Generate 生成或更新当前阶段的文档。每次都传入完整上下文，因此可以安全重试，也能看到人工编辑。
-func (p *Pipeline) Generate(ctx context.Context, job *store.Job, progress func(string)) error {
+// Run 执行一个需求任务。
+func (p *Pipeline) Run(ctx context.Context, job *store.Job, progress func(string)) error {
+	switch job.Type {
+	case store.JobGeneratePRD, store.JobGenerateTD:
+		return p.generate(ctx, job, progress)
+	case store.JobCode:
+		return p.code(ctx, job, progress)
+	}
+	return fmt.Errorf("未知任务类型：%s", job.Type)
+}
+
+// worktree 返回需求的代码目录。
+func (o Options) worktree(reqID int64) string {
+	return filepath.Join(o.WorktreesDir, fmt.Sprintf("req-%d", reqID))
+}
+
+// callAI 执行一次 AI 任务，并把超时转换为可读的错误。
+func (p *Pipeline) callAI(ctx context.Context, in agent.Request, progress func(string)) (json.RawMessage, error) {
+	aiCtx, cancel := context.WithTimeout(ctx, p.opts.AITimeout)
+	defer cancel()
+	raw, err := p.runner.Run(aiCtx, in, progress)
+	if err != nil && ctx.Err() == nil && aiCtx.Err() != nil {
+		return nil, fmt.Errorf("AI 执行超过 %s，已终止", p.opts.AITimeout)
+	}
+	return raw, err
+}
+
+// generate 生成或更新当前阶段的文档。每次都传入完整上下文，因此可以安全重试，也能看到人工编辑。
+func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(string)) error {
 	req, err := p.store.GetRequirement(ctx, job.RequirementId)
 	if err != nil {
 		return err
 	}
 	docType := req.Stage()
-	if docType == "" {
+	if docType != store.DocPRD && docType != store.DocTD {
 		return store.ErrState
 	}
 	progress("正在准备代码")
-	dir := filepath.Join(p.worktreesDir, fmt.Sprintf("req-%d", req.Id))
+	dir := p.opts.worktree(req.Id)
 	unlock := gitops.Lock(req.RepoPath)
 	err = gitops.EnsureWorktree(ctx, req.RepoPath, dir, req.BaseBranch)
 	unlock()
@@ -90,7 +123,7 @@ func (p *Pipeline) Generate(ctx context.Context, job *store.Job, progress func(s
 		} else {
 			progress("AI 正在思考")
 		}
-		raw, err := p.runner.Run(ctx, in, progress)
+		raw, err := p.callAI(ctx, in, progress)
 		if err != nil {
 			return err
 		}

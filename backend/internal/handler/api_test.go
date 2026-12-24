@@ -42,7 +42,7 @@ func newAPIWith(t *testing.T, runner agent.Runner) (*client, *svc.ServiceContext
 	t.Helper()
 	s := store.New(testdb.New(t))
 	var c config.Config
-	if err := conf.LoadFromYamlBytes([]byte("Name: test\nHost: 127.0.0.1\nPort: 1\nDataSource: x\nAllowedOrigins: []\nWorker: {}\nAI: {}\n"), &c); err != nil {
+	if err := conf.LoadFromYamlBytes([]byte("Name: test\nHost: 127.0.0.1\nPort: 1\nDataSource: x\nAllowedOrigins: []\nWorker: {}\nAI: {}\nLog:\n  Level: severe\n"), &c); err != nil {
 		t.Fatal(err)
 	}
 	server := rest.MustNewServer(c.RestConf)
