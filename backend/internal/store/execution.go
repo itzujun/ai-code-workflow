@@ -195,9 +195,15 @@ func (s *Store) FinishCode(ctx context.Context, job *Job, tdID int64, head, repl
 
 // MarkCase 记录手工用例的验证结果，只对当前代码版本有效。
 func (s *Store) MarkCase(ctx context.Context, reqID, userID int64, code, result, note string) error {
-	return s.idle(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
+	return s.locked(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
 		if r.Status != StatusReviewing {
 			return ErrState
+		}
+		// AI 复审不修改代码，期间可以同时验证用例
+		if job, err := latestJob(ctx, tx, reqID); err != nil {
+			return err
+		} else if job != nil && job.Type != JobReview && (job.Status == "queued" || job.Status == "running") {
+			return ErrBusy
 		}
 		td, err := latestDocument(ctx, tx, reqID, DocTD)
 		if err != nil {

@@ -1,12 +1,14 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -27,6 +29,7 @@ const reviewSystemPrompt = `你在一个 AI 开发工作流平台中工作，负
 - 使用简体中文，直接、具体。你只能读取当前目录的代码。
 - 编译、格式、lint 和测试已经通过，不要重复检查这些，也不要提出纯风格意见。
 - 重点检查：是否满足 PRD 的每条验收标准；逻辑错误和边界情况；安全、权限和数据丢失风险；数据库迁移是否会锁表或破坏已有数据；测试是否真正验证了预期；是否删除、跳过或放宽了已有测试；是否有范围以外的改动。
+- 改动内容已经给出，不要再读一遍。先想好需要查看哪些文件，在一次回复中同时读取，尽量在 3 次往返内完成。
 - 每个问题先阅读相关代码确认，不确定的不要报告。没有问题时 findings 返回空数组，不要凑数。
 - severity：blocker 表示合并后会导致功能错误、安全问题、数据损坏，或没有满足需求；其余为 suggestion。删除或跳过已有测试属于 blocker。
 - title 用一句话说明问题，detail 说明在什么情况下出错、影响是什么、建议怎么改。
@@ -54,14 +57,26 @@ func (p *Pipeline) review(ctx context.Context, job *store.Job, progress func(str
 	if err := c.verifyHead(ctx); err != nil {
 		return err
 	}
-	patch, err := gitops.Diff(ctx, c.dir, c.req.BaseSha, c.req.HeadSha)
+	// 已经复审过之前的版本时，只看之后的改动
+	from := c.req.BaseSha
+	last, err := c.store.LatestReview(ctx, c.req.Id)
+	if err != nil {
+		return err
+	}
+	if last != nil && last.CommitSha != c.req.HeadSha && gitops.IsAncestor(ctx, c.dir, last.CommitSha, c.req.HeadSha) {
+		from = last.CommitSha
+		progress("之前的版本已经复审过，这次只复审新的改动")
+	} else {
+		last = nil
+	}
+	patch, err := gitops.Diff(ctx, c.dir, from, c.req.HeadSha)
 	if err != nil {
 		return err
 	}
 	if err := p.store.SetPhase(ctx, job.Id, phaseWrite, 0); err != nil {
 		return err
 	}
-	prompt := buildReviewPrompt(c, patch)
+	prompt := buildReviewPrompt(c, patch, last)
 	var invalid error
 	for range maxAttempts {
 		in := agent.Request{Dir: c.dir, System: reviewSystemPrompt, Schema: reviewSchema, Prompt: prompt}
@@ -133,38 +148,87 @@ func (c *coding) verifyHead(ctx context.Context) error {
 	return err
 }
 
-func buildReviewPrompt(c *coding, patch string) string {
+// buildReviewPrompt 只放入判断需要的内容，它会随每次请求重复发送。last 是之前版本的复审，不为空时只复审之后的改动。
+func buildReviewPrompt(c *coding, patch string, last *store.Review) string {
 	var b strings.Builder
-	b.WriteString("任务：复审下面的代码改动。\n")
+	if last == nil {
+		b.WriteString("任务：复审下面的代码改动。\n")
+	} else {
+		b.WriteString(`任务：这个需求之前的版本已经复审过，请只复审之后的新改动。
+- 逐条确认之前的问题是否已经解决。没有解决的必须继续放在 findings 中，已解决的不要返回。
+- 检查新改动本身是否正确，以及是否影响了原有功能。不要重新复审没有变化的代码。
+- summary 说明整个需求当前的结论。
+`)
+	}
 	block(&b, "需求标题和风险等级", c.req.Title+"，"+c.req.RiskLevel+" "+c.req.RiskReason)
-	knowledgeBlock(&b, c.kb)
-	block(&b, "PRD", c.prd.Content)
-	block(&b, "TD", c.td.Content)
-	raw, _ := json.Marshal(c.cases)
-	block(&b, "自测用例和对应的测试", string(raw))
+	if last != nil && c.repo.CommitDocs {
+		fmt.Fprintf(&b, "\nPRD 和 TD 在 %sreq-%d 目录中，需要时再阅读。\n", docsPrefix, c.req.Id)
+	} else {
+		if last == nil {
+			knowledgeBlock(&b, c.kb)
+		}
+		block(&b, "PRD", c.prd.Content)
+		block(&b, "TD", c.td.Content)
+	}
+	if last != nil {
+		block(&b, "之前的复审结论", last.Summary)
+		block(&b, "之前发现的问题", last.Findings)
+	} else {
+		var cases strings.Builder
+		for _, tc := range c.cases {
+			fmt.Fprintf(&cases, "%s（%s）%s → %s\n", tc.Code, strings.Join(tc.AcCodes, "、"), oneLine(tc.Title), cmp.Or(tc.TestRef, "手工验证"))
+		}
+		block(&b, "自测用例和对应的测试", cases.String())
+	}
 	block(&b, "代码改动", trimPatch(patch))
 	return b.String()
 }
 
-// trimPatch 去掉平台自动写入的需求文档；过大时省略后面的文件，由 AI 自行读取。
+var (
+	testFile = regexp.MustCompile(`(_test\.\w+|\.(test|spec)\.\w+)$|(^|/)(tests?|__tests__)/`)
+	lockFile = regexp.MustCompile(`(^|/)(go\.sum|[^/]*[-.]lock(\.\w+)?|package-lock\.json)$`)
+)
+
+// trimPatch 精简代码改动：去掉需求文档和锁文件；测试只列出文件和被删除的内容，其余由 AI 按需阅读；
+// 总量过大时省略后面的文件。
 func trimPatch(patch string) string {
-	var b strings.Builder
+	var b, tests strings.Builder
 	var omitted []string
 	for _, part := range strings.Split("\n"+patch, "\ndiff --git ")[1:] {
-		name, _, _ := strings.Cut(part, "\n")
-		if strings.HasPrefix(name, "a/"+docsPrefix) {
-			continue
-		}
-		if b.Len()+len(part) > maxReviewDiff {
+		header, _, _ := strings.Cut(part, "\n")
+		_, name, _ := strings.Cut(header, " b/")
+		switch {
+		case strings.HasPrefix(name, docsPrefix), lockFile.MatchString(name):
+		case testFile.MatchString(name):
+			tests.WriteString(summarizeTest(name, part))
+		case b.Len()+len(part) > maxReviewDiff:
 			omitted = append(omitted, name)
-			continue
+		default:
+			b.WriteString("diff --git " + part + "\n")
 		}
-		b.WriteString("diff --git " + part + "\n")
+	}
+	if tests.Len() > 0 {
+		b.WriteString("\n测试文件的改动（只列出被删除的行，新增内容请按需阅读文件）：\n" + tests.String())
 	}
 	if len(omitted) > 0 {
 		b.WriteString("\n以下文件的改动过大，没有列出，请直接阅读文件：\n" + strings.Join(omitted, "\n"))
 	}
 	return strings.ToValidUTF8(b.String(), "")
+}
+
+func summarizeTest(name, part string) string {
+	added := 0
+	var removed strings.Builder
+	_, body, _ := strings.Cut(part, "\n@@") // 跳过文件头，其中的 --- 不是删除的内容
+	for _, line := range strings.Split(body, "\n") {
+		switch {
+		case strings.HasPrefix(line, "+"):
+			added++
+		case strings.HasPrefix(line, "-") && removed.Len() < 10<<10:
+			removed.WriteString("  " + line + "\n")
+		}
+	}
+	return fmt.Sprintf("%s（新增 %d 行）\n%s", name, added, removed.String())
 }
 
 func (c *coding) prTitle() string { return "feat: " + oneLine(c.req.Title) }

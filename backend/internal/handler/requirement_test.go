@@ -38,12 +38,13 @@ func result(doc string, questions []string, acs ...string) string {
 
 // fakeRunner 依次返回预设结果；没有预设时一直等待，直到被取消。
 type fakeRunner struct {
-	mu      sync.Mutex
-	results []any // string、error，或修改代码后返回结果的函数
-	reqs    []agent.Request
-	stopped chan struct{}
-	reviews []string // 复审结果，没有预设时为没有问题
-	forge   fakeForge
+	mu            sync.Mutex
+	results       []any // string、error，或修改代码后返回结果的函数
+	reqs          []agent.Request
+	stopped       chan struct{}
+	reviews       []string // 复审结果，没有预设时为没有问题
+	reviewPrompts []string
+	forge         fakeForge
 }
 
 // reviewResult 是预设的复审结果。
@@ -65,6 +66,7 @@ func (f *fakeRunner) Run(ctx context.Context, req agent.Request, _ func(string))
 	usage := agent.Usage{Model: "fake", Input: 100, CacheRead: 1000, Output: 10}
 	f.mu.Lock()
 	if strings.Contains(req.System, "代码复审") {
+		f.reviewPrompts = append(f.reviewPrompts, req.Prompt)
 		defer f.mu.Unlock()
 		out := `{"summary":"没有问题","findings":[]}`
 		if len(f.reviews) > 0 {

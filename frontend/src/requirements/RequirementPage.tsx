@@ -196,7 +196,7 @@ export function RequirementPage({ id }: { id: number }) {
                   key: 'cases',
                   label: `自测用例（${test_cases.length}）`,
                   children: (
-                    <TestCasesPanel requirementId={id} items={test_cases} canMark={r.status === 'reviewing' && !busy} onChanged={refresh} />
+                    <TestCasesPanel requirementId={id} items={test_cases} canMark={r.status === 'reviewing' && (!busy || job?.type === 'review')} onChanged={refresh} />
                   ),
                 },
                 { key: 'diff', label: '代码改动', children: <DiffPanel requirementId={id} headSha={r.head_sha ?? ''} /> },

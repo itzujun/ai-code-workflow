@@ -128,6 +128,22 @@ const codeSchema = `{"type":"object","additionalProperties":false,"required":["s
 "file":{"type":"string","description":"测试文件相对仓库根目录的路径"},
 "name":{"type":"string","description":"测试名，必须与文件中的文字完全一致"}}}}}}`
 
+// caseText 用紧凑的文本列出用例，比 JSON 省去重复的字段名。
+func caseText(cases []store.TestCase) string {
+	var b strings.Builder
+	for _, tc := range cases {
+		fmt.Fprintf(&b, "%s | kind: %s | %s | %s\n", tc.Code, tc.Kind, strings.Join(tc.AcCodes, "、"), oneLine(tc.Title))
+		if tc.Preconditions != "" {
+			fmt.Fprintf(&b, "  前置条件：%s\n", oneLine(tc.Preconditions))
+		}
+		fmt.Fprintf(&b, "  步骤：%s\n  预期：%s\n", oneLine(strings.Join(tc.Steps, "；")), oneLine(tc.Expected))
+		if tc.TestRef != "" {
+			fmt.Fprintf(&b, "  test_ref：%s\n", tc.TestRef)
+		}
+	}
+	return b.String()
+}
+
 // buildCodePrompt 只提供当前需要的内容：提示词会随 AI 的每次请求重复发送。
 // pending 是尚未提交的文件，说明上次执行被中断。中断后用户也可能已经提交了改动。
 func buildCodePrompt(c *coding, files []gitops.FileStat, pending []string, msgs []store.Message, failure, step string) string {
@@ -159,8 +175,7 @@ func buildCodePrompt(c *coding, files []gitops.FileStat, pending []string, msgs 
 	if fixing && !strings.Contains(failure, casesFailure) {
 		b.WriteString("\n用例与测试的对应关系已经保存，tests 只需要返回有变化的，没有变化时返回空数组。\n")
 	} else {
-		raw, _ := json.Marshal(c.cases)
-		block(&b, "自测用例", string(raw))
+		block(&b, "自测用例", caseText(c.cases))
 	}
 	if len(files) > 0 {
 		var list strings.Builder

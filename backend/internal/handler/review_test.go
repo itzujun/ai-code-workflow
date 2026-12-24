@@ -141,6 +141,12 @@ func TestReviewToMerge(t *testing.T) {
 	if d.Requirement.Status != "reviewing" || d.Requirement.HeadSha == sha || d.Review.CommitSha != d.Requirement.HeadSha {
 		t.Fatalf("change was not reviewed again %+v", d.Requirement)
 	}
+	f.mu.Lock()
+	first, second := f.reviewPrompts[0], f.reviewPrompts[1]
+	f.mu.Unlock()
+	if !strings.Contains(first, "+good") || !strings.Contains(second, "只复审之后的新改动") || !strings.Contains(second, "-good") {
+		t.Fatalf("second review was not incremental:\n%s", second)
+	}
 	sha = d.Requirement.HeadSha
 	api.want(200, "POST", "/api/requirements/1/test-cases/TC-2/runs", `{"result":"skipped","note":"无需验证"}`)
 	api.want(200, "POST", approveURL, commitBody(sha, false))

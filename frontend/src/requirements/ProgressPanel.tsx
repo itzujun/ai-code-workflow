@@ -53,7 +53,8 @@ export function ProgressPanel({ job, events, checkRuns, estimate }: Props) {
         {steps && steps.titles.length > 0 && <Steps size="small" current={steps.current} items={steps.titles.map((title) => ({ title }))} />}
         <Typography.Text type="secondary">
           {failed.length > 0 && `上次没有通过：${failed.map((k) => checkNames[k]).join('、')}。`}
-          现在不需要你操作。{nextSteps[job.type]}
+          {job.type === 'review' ? '你可以同时在“自测用例”中验证手工用例。' : '现在不需要你操作。'}
+          {nextSteps[job.type]}
         </Typography.Text>
       </Flex>
     </Card>
