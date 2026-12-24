@@ -1,0 +1,14 @@
+Name: workflow
+Host: 127.0.0.1
+Port: 8888
+Log:
+  Encoding: plain
+DataSource: postgres://127.0.0.1:5432/ai_code_workflow?sslmode=disable
+# 为空时使用 ~/.ai-code-workflow
+DataDir: ""
+AllowedOrigins:
+  - http://localhost:5173
+  - http://127.0.0.1:5173
+Worker:
+  Concurrency: 2
+  CloneTimeout: 30m

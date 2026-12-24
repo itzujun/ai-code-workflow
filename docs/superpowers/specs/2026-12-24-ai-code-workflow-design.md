@@ -92,7 +92,7 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 | 类型 | 处理方式 |
 |---|---|
 | PNG、JPG、WebP、GIF | 保存原图，由 Claude Code 直接读取 |
-| PDF | 保存原件，由 Claude Code 直接读取；同时用 `pdftotext` 提取文本供页面预览 |
+| PDF | 保存原件，用 `pdftotext` 提取文本；含图表或扫描内容的页面用 `pdftoppm` 转成图片供 AI 读取 |
 | DOCX | 提取正文文本，以及文档内的 PNG、JPG、WebP、GIF 图片 |
 | MD、TXT | 直接读取，要求 UTF-8 |
 
@@ -201,6 +201,22 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 
 ## 8. AI 执行
 
+### 8.1 模型
+
+服务端的所有 AI 任务统一使用 DeepSeek。Claude Code CLI 只作为执行工具，通过 DeepSeek 官方的 Anthropic 兼容接口调用模型，不使用本机的 Claude 登录。
+
+- 接口地址为 `https://api.deepseek.com/anthropic`，默认模型为 `deepseek-flash`，可配置。
+- 默认不用 `deepseek-v4-pro`：它不处理图片，而需求需要读取截图和设计图。
+- API Key 从后端环境变量 `DEEPSEEK_API_KEY` 读取，不写入配置文件、数据库和日志。仅在启动 AI 子进程时，按官方说明转成 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN` 和各模型变量。
+- 启动前移除继承的 `ANTHROPIC_*` 变量，并避免用户本机的 Claude Code 设置覆盖模型。缺少 Key 时 AI 任务直接报错，不回退到其他模型。
+- 接口未说明是否支持 base64 PDF，因此 PDF 不直接发送，改为提取文本，并按需把页面转成图片。
+- 接口文档没有承诺支持 JSON Schema 约束，因此结构化结果必须由后端再次校验，不合格时最多重试 2 次。
+- 实现第 2 步时，先用真实 Key 验证图片读取、工具调用和结构化输出，再开发后续功能。
+
+参考：[Anthropic 兼容接口](https://api-docs.deepseek.com/guides/anthropic_api)、[接入 Claude Code](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/)、[图片输入](https://api-docs.deepseek.com/guides/vision)。
+
+### 8.2 调用方式
+
 使用 `claude -p --output-format stream-json --verbose`，逐行解析并写入 `job_events`。同一阶段的后续对话用 `--resume` 延续会话。
 
 | 场景 | 可用工具 | 目录 |
@@ -232,7 +248,7 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 - **本机访问**：只监听 `127.0.0.1`，并校验 `Host` 和 `Origin`，防止其他网页调用本地接口。
 - **敏感信息**：日志入库前隐藏常见 token 格式；检查命令使用精简的环境变量，不传入数据库连接信息。
 - **隔离限制**：worktree 不是安全沙箱，检查命令会以当前用户权限运行仓库代码，只应添加可信仓库。
-- **数据外发**：需求、附件和相关代码会发送给 Claude 处理，页面在上传处注明。
+- **数据外发**：需求、附件和相关代码会发送给 DeepSeek 处理，页面在上传处注明。
 
 ## 11. 页面
 
@@ -248,7 +264,7 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 - **agent、forge**：用假的 `claude` 和 `gh` 可执行文件模拟成功、失败、超时和异常输出。
 - **自测用例**：验证 AC 覆盖校验、结果过期、手工用例对审核的限制。
 - **附件**：覆盖每种格式、伪造扩展名、超限和损坏文件。
-- **端到端**：用假 AI 走完整流程；发布前再用真实 Claude Code 和一个测试仓库验收一次。
+- **端到端**：用假 AI 走完整流程；发布前再用真实的 Claude Code CLI、DeepSeek 和一个测试仓库验收一次。
 
 ## 13. 实施顺序
 

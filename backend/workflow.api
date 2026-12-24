@@ -1,0 +1,67 @@
+syntax = "v1"
+
+type (
+	SuggestedCommands {
+		BuildCmd string `json:"build_cmd"`
+		LintCmd  string `json:"lint_cmd"`
+		TestCmd  string `json:"test_cmd"`
+		ScanCmd  string `json:"scan_cmd"`
+	}
+	Repo {
+		Id            int64             `json:"id"`
+		GitUrl        string            `json:"git_url"`
+		CanonicalUrl  string            `json:"canonical_url"`
+		Kind          string            `json:"kind"`
+		DefaultBranch string            `json:"default_branch"`
+		LocalPath     string            `json:"local_path"`
+		CloneStatus   string            `json:"clone_status"`
+		CloneError    string            `json:"clone_error"`
+		BuildCmd      string            `json:"build_cmd"`
+		LintCmd       string            `json:"lint_cmd"`
+		TestCmd       string            `json:"test_cmd"`
+		ScanCmd       string            `json:"scan_cmd"`
+		RiskRules     []string          `json:"risk_rules"`
+		CommitDocs    bool              `json:"commit_docs"`
+		Suggested     SuggestedCommands `json:"suggested"`
+		CreatedAt     string            `json:"created_at"`
+		UpdatedAt     string            `json:"updated_at"`
+	}
+	ListReposResp {
+		Items []Repo `json:"items"`
+	}
+	CreateRepoReq {
+		GitUrl string `json:"git_url"`
+		Kind   string `json:"kind,options=frontend|backend|fullstack"`
+	}
+	UpdateRepoReq {
+		Id         int64    `path:"id"`
+		Kind       string   `json:"kind,options=frontend|backend|fullstack"`
+		BuildCmd   string   `json:"build_cmd"`
+		LintCmd    string   `json:"lint_cmd"`
+		TestCmd    string   `json:"test_cmd"`
+		ScanCmd    string   `json:"scan_cmd"`
+		RiskRules  []string `json:"risk_rules"`
+		CommitDocs bool     `json:"commit_docs"`
+	}
+	RepoIdReq {
+		Id int64 `path:"id"`
+	}
+)
+
+@server (
+	prefix: /api
+	group:  repo
+)
+service workflow {
+	@handler ListRepos
+	get /repos returns (ListReposResp)
+
+	@handler CreateRepo
+	post /repos (CreateRepoReq) returns (Repo)
+
+	@handler UpdateRepo
+	put /repos/:id (UpdateRepoReq) returns (Repo)
+
+	@handler CloneRepo
+	post /repos/:id/clone (RepoIdReq) returns (Repo)
+}
