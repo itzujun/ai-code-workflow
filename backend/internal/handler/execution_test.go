@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/itzujun/ai-code-workflow/backend/internal/agent"
 	"github.com/itzujun/ai-code-workflow/backend/internal/store"
@@ -16,15 +17,21 @@ import (
 // startCoding 把需求推进到确认 TD。检查命令：feature.txt 的内容为 good 时测试通过。
 func startCoding(t *testing.T, repo store.RepoSettings, coder ...any) (*client, *fakeRunner, *store.Store) {
 	t.Helper()
-	api, f, s := setupRequirement(t)
 	repo.Kind = "backend"
+	return startCodingWith(t, repo, []string{"AC-1", "AC-2"}, coder...)
+}
+
+// startCodingWith 为每个 acs 生成一个用例，最后一个是手工用例。
+func startCodingWith(t *testing.T, repo store.RepoSettings, acs []string, coder ...any) (*client, *fakeRunner, *store.Store) {
+	t.Helper()
+	api, f, s := setupRequirement(t)
 	if _, err := s.UpdateRepo(t.Context(), 1, repo); err != nil {
 		t.Fatal(err)
 	}
 	f.push(result(prdDoc, nil))
 	api.want(200, "POST", "/api/requirements", newReq)
 	d := api.waitJob("succeeded")
-	td := result(tdDoc, nil, "AC-1", "AC-2")
+	td := result(tdDoc, nil, acs...)
 	i := strings.LastIndex(td, `"kind":"auto"`) // TC-2 改为手工用例
 	f.push(td[:i] + `"kind":"manual"` + td[i+len(`"kind":"auto"`):])
 	api.want(200, "POST", "/api/requirements/1/approvals", body(map[string]any{"document_id": d.Documents[0].Id}))
@@ -271,5 +278,68 @@ func TestUnexplainedFailureIsNotSentToAI(t *testing.T) {
 	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: "true", LintCmd: `test -z "$(ls feature.txt 2>/dev/null)"`}, edit("feature.txt", "x"))
 	if d := api.waitJob("failed"); !strings.Contains(d.Job.Error, "没有说明原因") || f.count() != 3 {
 		t.Fatalf("error %q, AI calls %d", d.Job.Error, f.count())
+	}
+}
+
+func TestLargeRequirementIsWrittenInSteps(t *testing.T) {
+	refs := func(from, to int) string {
+		var tests []string
+		for i := from; i <= to; i++ {
+			tests = append(tests, fmt.Sprintf(`{"code":"TC-%d","file":"main_test.go","name":"TestFeature"}`, i))
+		}
+		return `{"summary":"完成","tests":[` + strings.Join(tests, ",") + `]}`
+	}
+	var prompts, sessions []string
+	step := func(file, out string, block bool) func(context.Context, agent.Request) string {
+		return func(ctx context.Context, req agent.Request) string {
+			prompts, sessions = append(prompts, req.Prompt+req.ResumePrompt), append(sessions, req.SessionID)
+			edit(file, "good")(req.Dir)
+			if block {
+				<-ctx.Done()
+			}
+			return out
+		}
+	}
+	acs := []string{"AC-1", "AC-2", "AC-1", "AC-1", "AC-1", "AC-1", "AC-1", "AC-1", "AC-2"}
+	api, f, _ := startCodingWith(t, store.RepoSettings{Kind: "fullstack", TestCmd: "true"}, acs,
+		step("backend/a.go", refs(1, 5), false), step("frontend/a.ts", "", true))
+	waitCalls := func(n int) {
+		t.Helper()
+		for i := 0; f.count() < n; i++ {
+			if i > 500 {
+				t.Fatalf("AI was called %d times", f.count())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitCalls(4)
+	// 第 2 步执行中暂停，已写的内容保留
+	api.want(200, "POST", "/api/requirements/1/pause", "")
+	d := api.waitJob("failed")
+	if !d.Job.Paused || d.Requirement.Status != "coding" || !d.HasCode || d.Uncommitted == 0 {
+		t.Fatalf("not paused: %+v, uncommitted %d", d.Job, d.Uncommitted)
+	}
+	api.want(409, "POST", "/api/requirements/1/pause", "")
+
+	// 补充说明后，接着原来的会话完成第 2 步
+	f.push(step("frontend/a.ts", refs(6, 8), false))
+	api.want(200, "POST", "/api/requirements/1/messages", `{"content":"按钮放右边"}`)
+	d = api.waitJob("succeeded")
+	if d.Requirement.Status != "reviewing" || len(prompts) != 3 {
+		t.Fatalf("status %s, prompts %d", d.Requirement.Status, len(prompts))
+	}
+	if !strings.Contains(prompts[0], "只实现后端") || !strings.Contains(prompts[1], "backend/a.go") || !strings.Contains(prompts[1], "本步实现前端") {
+		t.Fatal("steps are not described")
+	}
+	if sessions[0] == sessions[1] || sessions[1] != sessions[2] || !strings.Contains(prompts[2], "从中断的地方继续") || !strings.Contains(prompts[2], "按钮放右边") {
+		t.Fatalf("session was not resumed: %v", sessions)
+	}
+
+	// 写完后的修改使用新的会话，不再分步
+	f.push(step("frontend/a.ts", refs(1, 0), false))
+	api.want(200, "POST", "/api/requirements/1/messages", `{"content":"再改一下"}`)
+	api.waitJob("succeeded")
+	if len(prompts) != 4 || sessions[3] == sessions[2] || strings.Contains(prompts[3], "本步范围") {
+		t.Fatal("follow-up change reused the old session or steps")
 	}
 }

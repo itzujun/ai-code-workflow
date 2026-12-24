@@ -319,3 +319,17 @@ test('有没提交的改动时可以提交并推送，推送后显示拉取命�
   expect(posted[0]![0]).toBe('/api/requirements/1/push');
   expect(screen.queryByRole('button', { name: '提交并推送' })).toBeNull();
 });
+
+test('编码时可以暂停，暂停后可以继续', async () => {
+  const job = { ...coded.job!, type: 'code', status: 'running' as const, paused: false };
+  let detail: Detail = { ...coded, requirement: { ...coded.requirement, status: 'coding' }, job };
+  show(<RequirementPage id={1} />, (url) => (url.endsWith('/diff') ? diff : detail), () => {
+    detail = { ...detail, job: { ...job, status: 'failed', paused: true, error: '已暂停' } };
+    return json(null);
+  });
+  await userEvent.click(await screen.findByRole('button', { name: '暂停' }));
+  expect(await screen.findByText('已暂停')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '暂停' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: '继续' }));
+  await waitFor(() => expect(posted.map((p) => p[0])).toEqual(['/api/requirements/1/pause', '/api/requirements/1/retry']));
+});

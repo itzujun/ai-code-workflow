@@ -38,7 +38,10 @@ type Options struct {
 	CloneTimeout time.Duration
 }
 
-var errCancelled = errors.New("任务已取消")
+var (
+	errCancelled = errors.New("任务已取消")
+	errPaused    = errors.New(store.PausedMsg)
+)
 
 func New(s *store.Store, p *pipeline.Pipeline, opts Options) *Worker {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -50,6 +53,18 @@ func New(s *store.Store, p *pipeline.Pipeline, opts Options) *Worker {
 
 // CancelRequirement 终止该需求正在执行的任务。
 func (w *Worker) CancelRequirement(id int64) { w.cancelJob(&store.Job{RequirementId: id}) }
+
+// PauseRequirement 停止该需求正在执行的 AI 任务，返回是否有任务在执行。
+// 进程完全停止后任务才变为失败，因此不会与随后继续的任务同时修改代码。
+func (w *Worker) PauseRequirement(id int64) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	cancel := w.running[jobKey(&store.Job{RequirementId: id})]
+	if cancel != nil {
+		cancel(errPaused)
+	}
+	return cancel != nil
+}
 
 // CancelKnowledge 终止该仓库正在执行的知识库任务。
 func (w *Worker) CancelKnowledge(repoID int64) { w.cancelJob(&store.Job{RepoId: repoID}) }
@@ -150,7 +165,9 @@ func (w *Worker) runAI(job *store.Job) {
 		return // 成功，或取消时状态已更新
 	}
 	msg := err.Error()
-	if w.ctx.Err() != nil {
+	if errors.Is(context.Cause(parent), errPaused) {
+		msg = store.PausedMsg
+	} else if w.ctx.Err() != nil {
 		msg = stoppedMsg
 	}
 	w.finish(job, func(ctx context.Context) error { return fail(ctx, msg) })

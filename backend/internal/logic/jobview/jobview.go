@@ -19,7 +19,7 @@ func From(job *store.Job) *types.Job {
 	if job.Phases != "" {
 		phases = strings.Split(job.Phases, ",")
 	}
-	return &types.Job{Type: job.Type, Status: job.Status, Error: job.Error, Progress: job.Progress, Phases: phases,
+	return &types.Job{Type: job.Type, Status: job.Status, Error: job.Error, Paused: job.Status == "failed" && job.Error == store.PausedMsg, Progress: job.Progress, Phases: phases,
 		Round: job.Round, StartedAt: Time(job.StartedAt), PhaseStartedAt: Time(job.PhaseStartedAt)}
 }
 

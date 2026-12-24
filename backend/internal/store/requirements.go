@@ -58,6 +58,9 @@ type Requirement struct {
 	PrNumber     int64     `db:"pr_number"`
 	PrUrl        string    `db:"pr_url"`
 	MergeSha     string    `db:"merge_sha"`
+	CodeStep     int64     `db:"code_step"`  // 首次编写代码已完成的步数
+	CodeDone     bool      `db:"code_done"`  // 首次编写已全部完成
+	SessionId    string    `db:"session_id"` // 被中断、可以继续的 AI 会话
 	CreatedBy    string    `db:"display_name"`
 	CreatedAt    time.Time `db:"created_at"`
 	UpdatedAt    time.Time `db:"updated_at"`
@@ -78,7 +81,7 @@ func (r *Requirement) Stage() string {
 
 const reqSelect = `SELECT r.id, r.title, r.description, r.task_type, r.risk_level, r.risk_reason, r.status, rr.repo_id,
 	p.canonical_url, p.local_path, p.test_cmd, p.scan_cmd, rr.base_branch, rr.branch,
-	COALESCE(NULLIF(rr.target_branch, ''), rr.base_branch) AS target_branch, rr.base_sha, rr.head_sha, rr.pushed_sha, rr.pr_number, rr.pr_url, rr.merge_sha, u.display_name, r.created_at, r.updated_at
+	COALESCE(NULLIF(rr.target_branch, ''), rr.base_branch) AS target_branch, rr.base_sha, rr.head_sha, rr.pushed_sha, rr.pr_number, rr.pr_url, rr.merge_sha, rr.code_step, rr.code_done, rr.session_id, u.display_name, r.created_at, r.updated_at
 	FROM requirements r
 	JOIN requirement_repos rr ON rr.requirement_id = r.id AND rr.is_target
 	JOIN repos p ON p.id = rr.repo_id
@@ -358,6 +361,31 @@ func (s *Store) RetryJob(ctx context.Context, reqID int64) error {
 		}
 		return enqueue(ctx, tx, reqID, want)
 	})
+}
+
+// PausedMsg 是用户暂停任务时记录的原因。
+const PausedMsg = "已暂停，已写的内容会保留"
+
+// PauseQueued 暂停还没有开始执行的任务，返回是否需要由 worker 停止正在执行的任务。
+func (s *Store) PauseQueued(ctx context.Context, reqID int64) (running bool, err error) {
+	err = s.locked(ctx, reqID, func(ctx context.Context, tx sqlx.Session, _ *Requirement) error {
+		job, err := latestJob(ctx, tx, reqID)
+		if err != nil {
+			return err
+		}
+		if job == nil || job.Status != "queued" && job.Status != "running" {
+			return ErrState
+		}
+		if job.Type == JobPR || job.Type == JobMerge {
+			return ErrBusy // GitHub 上的操作可能已经生效，不能中途停止
+		}
+		if running = job.Status == "running"; running {
+			return nil
+		}
+		_, err = tx.ExecCtx(ctx, `UPDATE jobs SET status = 'failed', error = $2, finished_at = now() WHERE id = $1`, job.Id, PausedMsg)
+		return err
+	})
+	return running, err
 }
 
 // CancelRequirement 取消需求；正在执行的任务由调用方通知 worker 终止。

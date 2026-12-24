@@ -26,6 +26,9 @@ type Request struct {
 	Prompt string
 	Schema string // 返回值的 JSON Schema
 	Write  bool   // 是否允许修改 Dir 中的文件
+	// SessionID 是本次会话的 UUID，可以为空。ResumePrompt 不为空且会话记录存在时，接着原会话执行，
+	// 用它代替 Prompt；记录不存在时重新开始
+	SessionID, ResumePrompt string
 	// Check 供 AI 在编写过程中运行检查，返回给 AI 看的结果；为空时不提供
 	Check func(context.Context) string
 	// OnUsage 在执行过程中报告到目前为止的累计用量，可以为空
@@ -79,10 +82,20 @@ func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (j
 		defer stop()
 		args = append(args, "--mcp-config", config, "--allowedTools", CheckToolName)
 	}
+	prompt := req.Prompt
+	if req.SessionID != "" {
+		if req.ResumePrompt != "" && c.hasSession(req.SessionID) {
+			prompt = req.ResumePrompt
+			args = append(args, "--resume", req.SessionID)
+			progress("接着上次中断的地方继续")
+		} else {
+			args = append(args, "--session-id", req.SessionID)
+		}
+	}
 	cmd := exec.CommandContext(ctx, c.Bin, args...)
 	cmd.Dir = req.Dir
 	cmd.Env = c.env(key)
-	cmd.Stdin = strings.NewReader(req.Prompt)
+	cmd.Stdin = strings.NewReader(prompt)
 	proc.KillGroupOnCancel(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -115,6 +128,11 @@ func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (j
 		return nil, usage, errors.New("AI 没有返回结构化结果")
 	}
 	return res.Output, usage, nil
+}
+
+func (c *Claude) hasSession(id string) bool {
+	files, _ := filepath.Glob(filepath.Join(c.ConfigDir, "projects", "*", id+".jsonl"))
+	return len(files) > 0
 }
 
 // env 只传递必要的变量，避免把数据库连接等信息交给子进程，也避免继承 ANTHROPIC_*。

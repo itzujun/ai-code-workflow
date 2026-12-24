@@ -127,6 +127,19 @@ func (s *Store) SetCommits(ctx context.Context, reqID int64, base, head string) 
 	return err
 }
 
+// SetCodeStep 记录首次编写代码的进度。
+func (s *Store) SetCodeStep(ctx context.Context, reqID int64, step int, done bool) error {
+	_, err := s.conn.ExecCtx(ctx, `UPDATE requirement_repos SET code_step = $2, code_done = $3
+		WHERE requirement_id = $1 AND is_target`, reqID, step, done)
+	return err
+}
+
+// SetSession 记录正在使用的 AI 会话，正常结束后清空。
+func (s *Store) SetSession(ctx context.Context, reqID int64, id string) error {
+	_, err := s.conn.ExecCtx(ctx, `UPDATE requirement_repos SET session_id = $2 WHERE requirement_id = $1 AND is_target`, reqID, id)
+	return err
+}
+
 // EnterStatus 在任务执行过程中切换 coding 和 checking。任务已被取消时返回 ErrState。
 func (s *Store) EnterStatus(ctx context.Context, job *Job, status string) error {
 	return s.whileRunning(ctx, job, func(ctx context.Context, tx sqlx.Session) error {

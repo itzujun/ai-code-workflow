@@ -52,8 +52,6 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 	}
 
 	started := c.head != c.base
-	// 第一次编写没有完成就提交了改动（用户中途推送代码），需要继续编写，不能只检查。
-	unfinished := started && c.unfinished()
 	failure, reply := "", "代码已通过全部检查。"
 	needAI := true
 	switch {
@@ -68,7 +66,7 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 		if failure != "" {
 			return fmt.Errorf("基准分支 %s 的代码本身没有通过检查，AI 尚未开始修改。请先修复后再点击继续。\n\n%s", c.req.BaseBranch, lastLines(failure, 20))
 		}
-	case started && !unfinished && !pendingMessage(msgs):
+	case c.req.CodeDone && !pendingMessage(msgs):
 		// 重试时先检查：上次可能是环境或命令配置的问题，不一定要改代码。
 		if err := c.store.SetPhase(ctx, job.Id, phasePrecheck, 0); err != nil {
 			return err
@@ -83,6 +81,11 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 			}
 		}
 		needAI = failure != ""
+		if !needAI {
+			if err := c.setSession(ctx, ""); err != nil {
+				return err
+			}
+		}
 	}
 
 	for round := 0; needAI; round++ {
@@ -95,7 +98,12 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 		if round > 0 {
 			progress(fmt.Sprintf("开始第 %d 轮自动修复", round))
 		}
-		if reply, err = c.write(ctx, msgs, failure); err != nil {
+		if c.req.CodeDone {
+			reply, err = c.write(ctx, msgs, failure, "")
+		} else {
+			reply, err = c.writeAll(ctx, msgs)
+		}
+		if err != nil {
 			return err
 		}
 		if err := c.store.SetPhase(ctx, job.Id, phaseCommit, round); err != nil {
@@ -177,18 +185,6 @@ func (p *Pipeline) prepare(ctx context.Context, job *store.Job, progress func(st
 	return c, c.updateHead(ctx)
 }
 
-// unfinished 表示 AI 还没有完整写完过一次：写完后会保存自动用例对应的测试。
-func (c *coding) unfinished() bool {
-	auto := false
-	for _, tc := range c.cases {
-		if tc.TestRef != "" {
-			return false
-		}
-		auto = auto || tc.Kind == "auto"
-	}
-	return auto
-}
-
 func (c *coding) updateHead(ctx context.Context) (err error) {
 	if c.head, err = gitops.Head(ctx, c.dir); err != nil {
 		return err
@@ -212,8 +208,8 @@ type codeOutput struct {
 	} `json:"tests"`
 }
 
-// write 让 AI 修改代码，并保存用例与测试的对应关系。
-func (c *coding) write(ctx context.Context, msgs []store.Message, failure string) (string, error) {
+// write 让 AI 修改代码，并保存用例与测试的对应关系。step 是分步编写时本步的要求。
+func (c *coding) write(ctx context.Context, msgs []store.Message, failure, step string) (string, error) {
 	c.progress("AI 正在编写代码")
 	files, err := gitops.DiffStat(ctx, c.dir, c.base, c.head)
 	if err != nil {
@@ -227,10 +223,21 @@ func (c *coding) write(ctx context.Context, msgs []store.Message, failure string
 	if failure != "" {
 		stage = store.UsageFix
 	}
+	session, resume, err := c.session(ctx, msgs, failure)
+	if err != nil {
+		return "", err
+	}
 	raw, err := c.callAI(ctx, c.job, stage, agent.Request{
 		Dir: c.dir, Write: true, System: codeSystemPrompt, Schema: codeSchema,
-		Prompt: buildCodePrompt(c, files, pending, msgs, failure), Check: c.selfCheck,
+		Prompt: buildCodePrompt(c, files, pending, msgs, failure, step), Check: c.selfCheck,
+		SessionID: session, ResumePrompt: resume,
 	}, c.progress)
+	// 只有暂停和服务停止时保留会话。出错或用量超限时，下次用新的会话，避免带着过长或走偏的上下文。
+	if ctx.Err() == nil {
+		if err := c.setSession(ctx, ""); err != nil {
+			return "", err
+		}
+	}
 	if err != nil {
 		return "", err
 	}

@@ -114,6 +114,7 @@ type Job struct {
 	Type           string   `json:"type"`
 	Status         string   `json:"status"`
 	Error          string   `json:"error"`
+	Paused         bool     `json:"paused"` // 由用户暂停，状态为 failed
 	Progress       string   `json:"progress"`
 	Phases         []string `json:"phases"` // 依次经过的阶段：prepare、precheck、write、commit、check
 	Round          int64    `json:"round"`  // 自动修复轮次

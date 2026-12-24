@@ -89,6 +89,8 @@ export interface Job {
   type: string;
   status: 'queued' | 'running' | 'succeeded' | 'failed';
   error: string;
+  /** 由用户暂停，状态为 failed；旧版本后端不返回 */
+  paused?: boolean;
   progress: string;
   phases?: string[]; // 依次经过的阶段，最后一个是当前阶段
   round: number; // 自动修复轮次
@@ -197,7 +199,7 @@ export const sendMessage = (id: number, content: string) => request<null>('POST'
 export const saveDocument = (id: number, base_id: number, content: string) =>
   request<null>('POST', path(id, '/documents'), { base_id, content });
 export const approve = (id: number, document_id: number) => request<null>('POST', path(id, '/approvals'), { document_id });
-export const act = (id: number, action: 'reopen' | 'retry' | 'cancel' | 'push') => request<null>('POST', path(id, `/${action}`));
+export const act = (id: number, action: 'reopen' | 'retry' | 'cancel' | 'push' | 'pause') => request<null>('POST', path(id, `/${action}`));
 export const getDiff = (id: number) => request<Diff>('GET', path(id, '/diff'));
 export const markCase = (id: number, code: string, result: CaseResult, note = '') =>
   request<null>('POST', path(id, `/test-cases/${code}/runs`), { result, note });

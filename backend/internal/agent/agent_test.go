@@ -62,6 +62,31 @@ func TestRunErrors(t *testing.T) {
 	}
 }
 
+func TestRunResumesExistingSession(t *testing.T) {
+	c := fake(t, `echo "$* $(cat)" > "$CLAUDE_CONFIG_DIR/out"; echo '{"type":"result","structured_output":{}}'`)
+	run := func() string {
+		t.Helper()
+		if _, _, err := c.Run(t.Context(), Request{Dir: t.TempDir(), Prompt: "full", SessionID: "s1", ResumePrompt: "go on"}, func(string) {}); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := os.ReadFile(filepath.Join(c.ConfigDir, "out"))
+		return string(out)
+	}
+	if out := run(); !strings.Contains(out, "--session-id s1") || !strings.Contains(out, "full") {
+		t.Fatalf("missing session was resumed: %s", out)
+	}
+	dir := filepath.Join(c.ConfigDir, "projects", "x")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "s1.jsonl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := run(); !strings.Contains(out, "--resume s1") || !strings.Contains(out, "go on") || strings.Contains(out, "full") {
+		t.Fatalf("session was not resumed: %s", out)
+	}
+}
+
 func TestRunReportsUsage(t *testing.T) {
 	// 同一条消息输出两次，只能计一次
 	messages := `echo '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":5,"cache_read_input_tokens":7,"output_tokens":1}}}'

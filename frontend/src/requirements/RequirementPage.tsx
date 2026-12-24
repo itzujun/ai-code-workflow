@@ -41,6 +41,11 @@ export function RequirementPage({ id }: { id: number }) {
     refetchInterval: (q) => (isBusy(q.state.data) ? 1500 : false),
   });
   const refresh = () => client.invalidateQueries({ queryKey: ['requirements'] });
+  const [pausing, setPausing] = useState(false); // 已请求暂停，等待 AI 停止
+  const running = isBusy(query.data);
+  useEffect(() => {
+    if (!running) setPausing(false);
+  }, [running]);
   const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSettled: refresh });
 
   if (!query.data) {
@@ -49,6 +54,7 @@ export function RequirementPage({ id }: { id: number }) {
   const { requirement: r, documents, test_cases, timeline = [], usage = [], check_runs = [], events = [], job } = query.data;
   const stage = stageOf[r.status] ?? null;
   const busy = isBusy(query.data);
+  const canPause = busy && job !== null && job.paused !== undefined && ['generate_prd', 'generate_td', 'code', 'review'].includes(job.type);
   const canStart = r.status === 'coding' && !busy && job?.status !== 'failed';
   const current = documents.find((d) => d.type === stage);
   const blocked = busy || job?.status === 'failed' || !current || current.questions.length > 0;
@@ -95,6 +101,11 @@ export function RequirementPage({ id }: { id: number }) {
           </Typography.Text>
         </div>
         <Space wrap>
+          {canPause && (
+            <Button loading={run.isPending || pausing} onClick={() => run.mutate(() => act(id, 'pause'), { onSuccess: () => setPausing(true) })}>
+              暂停
+            </Button>
+          )}
           {stage && (
             <Popconfirm title="取消后不能恢复，确定取消这个需求吗？" okText="取消需求" cancelText="返回" onConfirm={() => run.mutate(() => act(id, 'cancel'))}>
               <Button danger>取消需求</Button>
@@ -143,14 +154,14 @@ export function RequirementPage({ id }: { id: number }) {
       )}
       {job?.status === 'failed' && stage && (
         <Alert
-          type="error"
+          type={job.paused ? 'info' : 'error'}
           showIcon
-          title={failedTitles[job.type] ?? 'AI 执行失败'}
+          title={job.paused ? '已暂停' : (failedTitles[job.type] ?? 'AI 执行失败')}
           description={
             <span style={{ whiteSpace: 'pre-wrap' }}>
-              {job.type === 'code' && failedKinds(check_runs).length > 0 &&
+              {job.type === 'code' && !job.paused && failedKinds(check_runs).length > 0 &&
                 `没有通过：${failedKinds(check_runs).map((k) => checkNames[k]).join('、')}，详情见“检查结果”。\n`}
-              {job.error}
+              {job.paused ? '已写的内容会保留。点击继续，会接着上次的进度执行；也可以先在对话中补充说明，发送后 AI 会带着说明继续。' : job.error}
             </span>
           }
           action={<Button onClick={() => run.mutate(() => act(id, 'retry'))}>{stage === 'code' ? '继续' : '重试'}</Button>}
@@ -245,7 +256,7 @@ function Chat({ detail, stage, onSent }: { detail: Detail; stage: Stage | null; 
             maxLength={20000}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={reviewStage ? '这里只用来提修改意见，发送后会退回编码。没有问题请点上方的按钮继续' : placeholders[stage]}
+            placeholder={busy ? 'AI 正在工作。需要补充说明时，先点击右上角的“暂停”' : reviewStage ? '这里只用来提修改意见，发送后会退回编码。没有问题请点上方的按钮继续' : placeholders[stage]}
           />
           <Button type="primary" disabled={busy || !text.trim()} loading={send.isPending} onClick={() => send.mutate()}>
             {reviewStage ? '让 AI 修改代码' : '发送'}
