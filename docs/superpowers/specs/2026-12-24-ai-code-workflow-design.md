@@ -11,7 +11,7 @@
 
 v1.0 包含：
 - 本机单人使用，全流程跑通一个仓库
-- 附件输入，PRD 和 TD 输出、修改、版本记录与下载
+- 附件输入，PRD、TD 和自测用例的输出、修改、版本记录与下载
 - lint、测试、安全扫描、自动修复、AI 复审、PR、人工审核、合并
 - 按风险等级控制自动化程度
 
@@ -51,10 +51,10 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 |---|---|---|
 | `draft` | 填写需求、附件、仓库地址，或导入 Issue | 用户开始对话 |
 | `clarifying` | AI 提问澄清，生成 PRD | PRD 已确认，且至少有一个仓库克隆成功 |
-| `planning` | AI 阅读代码，生成 TD | TD 已确认、风险等级已确定，且已选定一个编码仓库 |
+| `planning` | AI 阅读代码，生成 TD 和自测用例 | TD 已确认、风险等级已确定，且已选定一个编码仓库 |
 | `coding` | AI 在 worktree 中修改代码 | 编译通过，后端 commit |
 | `checking` | 后端依次执行 lint、完整测试、安全扫描，然后 AI 复审 | 命令全部通过，且 AI 复审没有严重问题 |
-| `reviewing` | push、创建 PR，展示检查结果和 AI 复审意见 | 人工审核通过 |
+| `reviewing` | push、创建 PR，展示检查结果和 AI 复审意见 | 必需的手工用例已通过，且人工审核通过 |
 | `merging` | 检查 CI 后合并 | GitHub 确认已合并 |
 | `done` | 清理 worktree | 终态 |
 
@@ -120,7 +120,7 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 - 编译、lint、测试和安全扫描命令由用户在仓库页面填写，平台按项目语言给出建议值。
 - 测试命令必填，否则不能进入编码；L3 任务还要求配置安全扫描。未配置的项目在结果中显示为“未执行”，不显示为通过。
 
-## 5. 输出：PRD 与 TD
+## 5. 输出：PRD、TD 与自测用例
 
 ### 5.1 PRD（需求阶段）
 
@@ -132,13 +132,27 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 
 任务拆分标明对应的 `FR-n`，测试方案标明对应的 `AC-n`，保证需求能追溯到代码和测试。
 
-### 5.3 共同规则
+### 5.3 自测用例（方案阶段）
+
+自测用例与 TD 一起生成、一起确认，编码前就明确怎样算完成。
+
+- **内容**：编号 `TC-n`、对应的 `AC-n`、标题、优先级（P0/P1/P2）、类型、前置条件、步骤、预期结果。
+- **覆盖要求**：每条 `AC-n` 至少有一个用例，由后端校验，缺少时不能确认 TD。用例应覆盖正常、异常和边界情况；小 bug 必须包含复现该问题的回归用例。
+- **自动用例**：编码时由 AI 写成测试代码，并记录测试文件和测试名。后端确认该测试存在，且完整测试通过后，标记为通过；找不到对应测试时视为检查不通过。
+- **手工用例**：用于界面效果等不便自动化的场景。页面显示 worktree 路径，由用户在本机验证后标记通过或失败，可填写备注和上传截图。AI 不能代为标记。
+- **审核条件**：P0、P1 手工用例全部通过后才能审核通过；P2 可以跳过，但须填写原因。
+- **失败处理**：手工用例失败时，带着备注和截图回到 `coding` 修复，按审核要求修改处理。
+- **回归**：代码的 commit SHA 变化后，自动用例全部重跑，手工用例的旧结果标记为“已过期”，须重新验证。
+- **防止放水**：AI 修复时不能修改已确认的用例。删除或跳过已有测试的改动，在 AI 复审中列为严重问题。
+- 用户可以增加、修改或删除用例；TD 确认后用例锁定，但仍可补充新的手工用例。
+
+### 5.4 共同规则
 
 - 格式为 Markdown，流程图使用 Mermaid。
 - 可以通过对话让 AI 修改，也可以在页面直接编辑。每次修改产生新版本，可查看历史和差异。
 - 确认操作绑定具体版本；“待确认问题”不为空时不能确认 PRD。
 - 确认后的文档可下载为 `.md`。
-- 编码时，确认版 PRD 和 TD 写入目标仓库的 `docs/requirements/req-<id>/PRD.md` 和 `TD.md`，随 PR 提交。仓库设置中可以关闭，默认开启。原始附件不写入目标仓库。
+- 编码时，确认版 PRD、TD 和自测用例写入目标仓库的 `docs/requirements/req-<id>/PRD.md`、`TD.md` 和 `TEST_CASES.md`，随 PR 提交。仓库设置中可以关闭，默认开启。原始附件不写入目标仓库。
 
 ## 6. 数据模型
 
@@ -154,6 +168,8 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 | `messages` | `requirement_id`、`stage`、`role`、`content` |
 | `jobs` | `requirement_id`（可空，克隆任务不属于需求）、`repo_id`（可空）、`type`、`status`、`payload`、`session_id`、`error`、`started_at`、`finished_at` |
 | `job_events` | `job_id`、`seq`、`type`、`payload`；`(job_id, seq)` 唯一 |
+| `test_cases` | `requirement_id`、`document_id`（对应的 TD 版本）、`code`、`ac_codes`、`title`、`priority`、`kind`（auto/manual）、`preconditions`、`steps`、`expected`、`test_ref` |
+| `test_case_runs` | `test_case_id`、`commit_sha`、`result`（passed/failed/skipped）、`actor`（system/user）、`note`、`attachment_ids` |
 | `check_runs` | `job_id`、`kind`（build/lint/test/scan/ai_review）、`round`、`is_baseline`、`command`、`commit_sha`、`exit_code`、`output_tail`、`findings`、`duration_ms` |
 | `approvals` | `requirement_id`、`gate`（prd/td/review/merge）、`decision`、`actor`（user/policy）、`document_id` 或 `commit_sha`、`comment` |
 
@@ -173,6 +189,9 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 | `GET/POST /api/requirements/:id/messages` | 对话记录、发送消息 |
 | `GET/POST /api/requirements/:id/documents` | 文档版本列表、保存人工编辑 |
 | `GET /api/documents/:id/download` | 下载 Markdown |
+| `GET/POST /api/requirements/:id/test-cases` | 用例列表（含最新结果）、新增用例 |
+| `PUT/DELETE /api/test-cases/:id` | 修改、删除用例 |
+| `POST /api/test-cases/:id/runs` | 记录手工用例结果 |
 | `POST /api/requirements/:id/approvals` | 确认、退回、同意合并 |
 | `POST /api/requirements/:id/retry`、`/cancel` | 重试、取消 |
 | `GET /api/requirements/:id/diff`、`/check-runs` | 代码改动、检查结果 |
@@ -190,7 +209,7 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 | 编码、修复 | 另加 `Edit`、`Write` | 需求 worktree 与附件目录 |
 
 - 通过 `--tools` 限定工具，用 `--strict-mcp-config` 排除用户的 MCP 服务。AI 没有 Bash，不能自行执行命令、提交或推送。
-- PRD 和 TD 通过 `--json-schema` 返回结构化结果：回复内容、文档全文、待确认问题；校验通过后由后端保存。
+- PRD、TD 和自测用例通过 `--json-schema` 返回结构化结果：回复内容、文档全文、用例列表、待确认问题；校验通过后由后端保存。
 - 修复任务的输入为 TD、当前改动、失败检查的输出末尾部分和 AI 复审的严重问题。
 - 单次任务默认超时 30 分钟，可配置；超时后终止整个进程组。
 - AI 复审使用全新会话，不延续编码会话，减少自己认可自己的倾向。输入为 PRD、TD 和 diff，结果分为严重问题与建议；严重问题触发修复，建议只展示给审核人。
@@ -199,7 +218,7 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 ## 9. PR 与合并
 
 - commit、push、创建 PR 和合并都由后端执行，不使用强制推送。
-- PR 描述包含需求摘要、FR/AC 对照、风险等级和各项检查结果。
+- PR 描述包含需求摘要、FR/AC 对照、风险等级、各项检查结果和自测用例结果。
 - PR 由本机登录的 GitHub 账号创建，而 **GitHub 不允许批准自己的 PR**。因此 v1.0 的审核通过记录在平台内。若仓库的分支保护要求他人批准，则合并前仍须在 GitHub 上完成，平台显示等待原因，不绕过保护规则。
 - L2、L3 的审核通过与同意合并是两次独立操作，L1 可合为一次；所有操作都绑定 PR 的 head SHA；SHA 变化后须重新检查和审核。
 - 合并前检查 CI：失败则拒绝，进行中则等待，没有配置 CI 时以平台检查结果为准并在页面注明。
@@ -218,7 +237,7 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 ## 11. 页面
 
 1. **需求看板**：按阶段展示；新建时填写标题、描述、任务类型、附件、Issue 和仓库地址，附件支持拖拽和粘贴截图。
-2. **需求详情**：左侧为对话和执行日志，右侧切换 PRD、TD、diff、检查结果和 PR，顶部为风险等级、进度与确认按钮。
+2. **需求详情**：左侧为对话和执行日志，右侧切换 PRD、TD、自测用例、diff、检查结果和 PR，顶部为风险等级、进度与确认按钮。
 3. **仓库管理**：地址、克隆状态、检查命令、风险路径规则、是否提交文档。
 
 ## 12. 测试
@@ -227,14 +246,15 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 - **数据库**：在本机独立测试库验证任务领取、唯一约束和版本冲突。
 - **gitops**：用临时目录中的裸仓库验证 clone、worktree、commit、push。
 - **agent、forge**：用假的 `claude` 和 `gh` 可执行文件模拟成功、失败、超时和异常输出。
+- **自测用例**：验证 AC 覆盖校验、结果过期、手工用例对审核的限制。
 - **附件**：覆盖每种格式、伪造扩展名、超限和损坏文件。
 - **端到端**：用假 AI 走完整流程；发布前再用真实 Claude Code 和一个测试仓库验收一次。
 
 ## 13. 实施顺序
 
 1. 工程骨架、数据库迁移、仓库管理
-2. 需求、附件、对话、PRD 和 TD
-3. 编码、检查、风险判定、自动修复与实时日志
+2. 需求、附件、对话、PRD、TD 和自测用例
+3. 编码、检查、自测结果、风险判定、自动修复与实时日志
 4. AI 复审、PR、人工审核、合并
 
 每一步都包含对应的前端页面，完成后可单独演示。
