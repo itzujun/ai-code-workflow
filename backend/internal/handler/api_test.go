@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/itzujun/ai-code-workflow/backend/internal/agent"
 	"github.com/itzujun/ai-code-workflow/backend/internal/apperr"
 	"github.com/itzujun/ai-code-workflow/backend/internal/config"
 	"github.com/itzujun/ai-code-workflow/backend/internal/gitops"
@@ -33,19 +34,26 @@ type client struct {
 // newAPI 不启动 worker，因此测试不会访问网络。
 func newAPI(t *testing.T) (*client, *store.Store) {
 	t.Helper()
+	c, svcCtx := newAPIWith(t, nil)
+	return c, svcCtx.Store
+}
+
+func newAPIWith(t *testing.T, runner agent.Runner) (*client, *svc.ServiceContext) {
+	t.Helper()
 	s := store.New(testdb.New(t))
 	var c config.Config
-	if err := conf.LoadFromYamlBytes([]byte("Name: test\nHost: 127.0.0.1\nPort: 1\nDataSource: x\nAllowedOrigins: []\nWorker: {}\n"), &c); err != nil {
+	if err := conf.LoadFromYamlBytes([]byte("Name: test\nHost: 127.0.0.1\nPort: 1\nDataSource: x\nAllowedOrigins: []\nWorker: {}\nAI: {}\n"), &c); err != nil {
 		t.Fatal(err)
 	}
 	server := rest.MustNewServer(c.RestConf)
 	httpx.SetErrorHandlerCtx(apperr.Handle)
-	handler.RegisterHandlers(server, svc.New(c, s, t.TempDir()))
+	svcCtx := svc.New(c, s, runner, t.TempDir())
+	handler.RegisterHandlers(server, svcCtx)
 	h, err := rest.NewServerless(server)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &client{t: t, h: h}, s
+	return &client{t: t, h: h}, svcCtx
 }
 
 func (c *client) call(method, path, body string, out any) int {
@@ -167,7 +175,7 @@ func TestUserManagementAndPermissions(t *testing.T) {
 	dev.want(200, "GET", "/api/repos", "")
 	for _, r := range [][2]string{{"GET", "/api/users"}, {"POST", "/api/users"}, {"PUT", "/api/users/1"},
 		{"POST", "/api/users/1/password"}, {"POST", "/api/repos"}, {"PUT", "/api/repos/1"},
-		{"POST", "/api/repos/1/clone"}, {"GET", "/api/repos/1/branches"}, {"PUT", "/api/repos/1/branch"}} {
+		{"POST", "/api/repos/1/clone"}, {"PUT", "/api/repos/1/branch"}} {
 		dev.want(403, r[0], r[1], "{}")
 	}
 

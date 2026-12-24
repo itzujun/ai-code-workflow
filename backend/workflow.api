@@ -193,10 +193,148 @@ service workflow {
 	timeout:    60s
 )
 service workflow {
-	@handler ListBranches
-	get /repos/:id/branches (RepoIdReq) returns (BranchesResp)
-
 	@handler SwitchBranch
 	put /repos/:id/branch (SwitchBranchReq) returns (Repo)
+}
+
+type (
+	Requirement {
+		Id          int64  `json:"id"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		TaskType    string `json:"task_type"`
+		RiskLevel   string `json:"risk_level"`
+		Status      string `json:"status"`
+		RepoId      int64  `json:"repo_id"`
+		Repo        string `json:"repo"`
+		BaseBranch  string `json:"base_branch"`
+		WorkBranch  string `json:"work_branch"`
+		CreatedBy   string `json:"created_by"`
+		CreatedAt   string `json:"created_at"`
+		UpdatedAt   string `json:"updated_at"`
+	}
+	Message {
+		Id        int64  `json:"id"`
+		Stage     string `json:"stage"`
+		Role      string `json:"role"`
+		Author    string `json:"author"`
+		Content   string `json:"content"`
+		CreatedAt string `json:"created_at"`
+	}
+	Document {
+		Id        int64    `json:"id"`
+		Type      string   `json:"type"`
+		Version   int64    `json:"version"`
+		Content   string   `json:"content"`
+		Questions []string `json:"questions"`
+		Source    string   `json:"source"`
+		Confirmed bool     `json:"confirmed"`
+		CreatedAt string   `json:"created_at"`
+	}
+	TestCase {
+		Code          string   `json:"code"`
+		AcCodes       []string `json:"ac_codes"`
+		Title         string   `json:"title"`
+		Priority      string   `json:"priority"`
+		Kind          string   `json:"kind"`
+		Preconditions string   `json:"preconditions"`
+		Steps         []string `json:"steps"`
+		Expected      string   `json:"expected"`
+	}
+	Job {
+		Type     string `json:"type"`
+		Status   string `json:"status"`
+		Error    string `json:"error"`
+		Progress string `json:"progress"`
+	}
+	RequirementDetail {
+		Requirement Requirement `json:"requirement"`
+		Messages    []Message   `json:"messages"`
+		Documents   []Document  `json:"documents"` // 所有版本，新版本在前
+		TestCases   []TestCase  `json:"test_cases"` // 最新 TD 的自测用例
+		Job         *Job        `json:"job"`
+	}
+	ListRequirementsResp {
+		Items []Requirement `json:"items"`
+	}
+	CreateRequirementReq {
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		TaskType    string `json:"task_type,options=feature|bugfix|refactor|test|docs|dependency"`
+		RiskLevel   string `json:"risk_level,options=L1|L2|L3"`
+		RepoId      int64  `json:"repo_id"`
+		BaseBranch  string `json:"base_branch"`
+		WorkBranch  string `json:"work_branch,optional"` // 为空时使用 ai/req-<id>
+	}
+	RequirementIdReq {
+		Id int64 `path:"id"`
+	}
+	SendMessageReq {
+		Id      int64  `path:"id"`
+		Content string `json:"content"`
+	}
+	SaveDocumentReq {
+		Id      int64  `path:"id"`
+		BaseId  int64  `json:"base_id"` // 编辑所基于的版本，不是最新时拒绝
+		Content string `json:"content"`
+	}
+	ApproveReq {
+		Id         int64 `path:"id"`
+		DocumentId int64 `json:"document_id"`
+	}
+)
+
+@server (
+	prefix:     /api
+	group:      repo
+	middleware: Auth
+	timeout:    60s
+)
+service workflow {
+	@handler ListBranches
+	get /repos/:id/branches (RepoIdReq) returns (BranchesResp)
+}
+
+@server (
+	prefix:     /api
+	group:      requirement
+	middleware: Auth
+)
+service workflow {
+	@handler ListRequirements
+	get /requirements returns (ListRequirementsResp)
+
+	@handler GetRequirement
+	get /requirements/:id (RequirementIdReq) returns (RequirementDetail)
+
+	@handler SendMessage
+	post /requirements/:id/messages (SendMessageReq)
+
+	@handler SaveDocument
+	post /requirements/:id/documents (SaveDocumentReq)
+
+	@handler Approve
+	post /requirements/:id/approvals (ApproveReq)
+
+	@handler Reopen
+	post /requirements/:id/reopen (RequirementIdReq)
+
+	@handler Retry
+	post /requirements/:id/retry (RequirementIdReq)
+
+	@handler Cancel
+	post /requirements/:id/cancel (RequirementIdReq)
+}
+
+// 创建时需要检查远程分支，超时时间更长
+@server (
+	prefix:     /api
+	group:      requirement
+	middleware: Auth
+	timeout:    60s
+)
+service workflow {
+	@handler CreateRequirement
+	post /requirements (CreateRequirementReq) returns (Requirement)
 }
 

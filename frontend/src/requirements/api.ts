@@ -1,0 +1,103 @@
+import { request } from '../api';
+
+export type Status =
+  | 'clarifying' | 'planning' | 'coding' | 'checking' | 'reviewing' | 'merging' | 'done' | 'blocked' | 'cancelled';
+export type TaskType = 'feature' | 'bugfix' | 'refactor' | 'test' | 'docs' | 'dependency';
+export type RiskLevel = 'L1' | 'L2' | 'L3';
+export type DocType = 'prd' | 'td';
+
+export interface Requirement {
+  id: number;
+  title: string;
+  description: string;
+  task_type: TaskType;
+  risk_level: RiskLevel;
+  status: Status;
+  repo_id: number;
+  repo: string;
+  base_branch: string;
+  work_branch: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Message {
+  id: number;
+  stage: DocType;
+  role: 'user' | 'assistant';
+  author: string;
+  content: string;
+  created_at: string;
+}
+
+export interface Doc {
+  id: number;
+  type: DocType;
+  version: number;
+  content: string;
+  questions: string[];
+  source: 'ai' | 'user';
+  confirmed: boolean;
+  created_at: string;
+}
+
+export interface TestCase {
+  code: string;
+  ac_codes: string[];
+  title: string;
+  priority: 'P0' | 'P1' | 'P2';
+  kind: 'auto' | 'manual';
+  preconditions: string;
+  steps: string[];
+  expected: string;
+}
+
+export interface Detail {
+  requirement: Requirement;
+  messages: Message[];
+  documents: Doc[];
+  test_cases: TestCase[];
+  job: { type: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; error: string; progress: string } | null;
+}
+
+export interface NewRequirement {
+  title: string;
+  description: string;
+  task_type: TaskType;
+  risk_level: RiskLevel;
+  repo_id: number;
+  base_branch: string;
+  work_branch?: string;
+}
+
+export const statusView: Record<Status, { label: string; color: string }> = {
+  clarifying: { label: '需求澄清', color: 'processing' },
+  planning: { label: '技术方案', color: 'processing' },
+  coding: { label: '待编码', color: 'warning' },
+  checking: { label: '检查中', color: 'processing' },
+  reviewing: { label: '评审中', color: 'processing' },
+  merging: { label: '合并中', color: 'processing' },
+  done: { label: '已完成', color: 'success' },
+  blocked: { label: '受阻', color: 'error' },
+  cancelled: { label: '已取消', color: 'default' },
+};
+
+export const taskTypes: Record<TaskType, { label: string; risk: RiskLevel }> = {
+  feature: { label: '新功能', risk: 'L2' },
+  bugfix: { label: '修复缺陷', risk: 'L1' },
+  refactor: { label: '重构', risk: 'L2' },
+  test: { label: '补充测试', risk: 'L1' },
+  docs: { label: '更新文档', risk: 'L1' },
+  dependency: { label: '依赖升级', risk: 'L2' },
+};
+
+const path = (id: number, action = '') => `/requirements/${id}${action}`;
+export const listRequirements = () => request<{ items: Requirement[] }>('GET', '/requirements').then((r) => r.items);
+export const getRequirement = (id: number) => request<Detail>('GET', path(id));
+export const createRequirement = (v: NewRequirement) => request<Requirement>('POST', '/requirements', v);
+export const sendMessage = (id: number, content: string) => request<null>('POST', path(id, '/messages'), { content });
+export const saveDocument = (id: number, base_id: number, content: string) =>
+  request<null>('POST', path(id, '/documents'), { base_id, content });
+export const approve = (id: number, document_id: number) => request<null>('POST', path(id, '/approvals'), { document_id });
+export const act = (id: number, action: 'reopen' | 'retry' | 'cancel') => request<null>('POST', path(id, `/${action}`));

@@ -56,13 +56,14 @@ func mapStoreError(err error) error {
 	}
 }
 
-func readyRepo(ctx context.Context, s *store.Store, id int64) (*store.Repo, error) {
+// ReadyRepo 返回已克隆完成的仓库。
+func ReadyRepo(ctx context.Context, s *store.Store, id int64) (*store.Repo, error) {
 	r, err := s.GetRepo(ctx, id)
 	if err != nil {
 		return nil, mapStoreError(err)
 	}
 	if r.CloneStatus != store.CloneReady {
-		return nil, apperr.Conflict("repo_not_ready", "仓库克隆完成后才能切换分支")
+		return nil, apperr.Conflict("repo_not_ready", "仓库尚未克隆完成，暂时不能使用")
 	}
 	return r, nil
 }

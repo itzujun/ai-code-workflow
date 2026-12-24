@@ -10,5 +10,10 @@ AllowedOrigins:
   - http://localhost:5173
   - http://127.0.0.1:5173
 Worker:
-  Concurrency: 2
+  Concurrency: 4
   CloneTimeout: 30m
+# API Key 通过环境变量 DEEPSEEK_API_KEY 提供，不要写在这里
+AI:
+  BaseURL: https://api.deepseek.com/anthropic
+  Model: deepseek-flash
+  Timeout: 30m

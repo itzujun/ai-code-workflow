@@ -37,7 +37,7 @@ func TestCloneOutcomes(t *testing.T) {
 		store.CloneEmpty:  gitInit(t, false),
 		store.CloneFailed: filepath.Join(t.TempDir(), "missing"),
 	}
-	w := New(s, 2, time.Minute)
+	w := New(s, nil, Options{Concurrency: 2, CloneTimeout: time.Minute})
 	w.Start()
 	defer w.Stop()
 

@@ -1,0 +1,62 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fake(t *testing.T, script string) *Claude {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return &Claude{Bin: bin, BaseURL: "http://x", Model: "m", ConfigDir: t.TempDir(), APIKey: func() string { return "key" }}
+}
+
+func TestRunParsesEventsAndIsolatesEnv(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "inherited")
+	t.Setenv("DATABASE_URL", "secret")
+	dir := t.TempDir()
+	c := fake(t, `[ -z "$ANTHROPIC_API_KEY$DATABASE_URL" ] && [ "$ANTHROPIC_AUTH_TOKEN" = key ] || exit 9
+[ "$(cat)" = hello ] || exit 8
+echo 'not json'
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"`+dir+`/a.go"}}]}}'
+echo '{"type":"result","is_error":false,"result":"","structured_output":{"reply":"ok"}}'
+`)
+	var progress []string
+	out, err := c.Run(context.Background(), Request{Dir: dir, Prompt: "hello"}, func(s string) { progress = append(progress, s) })
+	if err != nil || string(out) != `{"reply":"ok"}` {
+		t.Fatalf("%s, %v", out, err)
+	}
+	if len(progress) != 1 || progress[0] != "正在阅读 a.go" {
+		t.Fatalf("progress %v", progress)
+	}
+}
+
+func TestRunErrors(t *testing.T) {
+	ctx := context.Background()
+	noop := func(string) {}
+	c := fake(t, `echo '{"type":"result","is_error":true,"result":"401 bad sk-abcdefghijklmnopqrstuvwx"}'; exit 1`)
+	if _, err := c.Run(ctx, Request{Dir: t.TempDir()}, noop); err == nil || !strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "sk-abc") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := fake(t, `echo '{"type":"result","result":"text"}'`).Run(ctx, Request{Dir: t.TempDir()}, noop); err == nil {
+		t.Fatal("missing output accepted")
+	}
+	c.APIKey = func() string { return "" }
+	if _, err := c.Run(ctx, Request{}, noop); !errors.Is(err, ErrNoKey) {
+		t.Fatalf("got %v", err)
+	}
+	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := fake(t, `sleep 30`).Run(short, Request{Dir: t.TempDir()}, noop); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
+		t.Fatalf("got %v after %s", err, time.Since(start))
+	}
+}

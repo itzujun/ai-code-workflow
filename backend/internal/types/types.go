@@ -3,6 +3,11 @@
 
 package types
 
+type ApproveReq struct {
+	Id         int64 `path:"id"`
+	DocumentId int64 `json:"document_id"`
+}
+
 type AuthStatusResp struct {
 	Initialized bool  `json:"initialized"`
 	User        *User `json:"user"`
@@ -24,6 +29,16 @@ type CreateRepoReq struct {
 	Kind   string `json:"kind,options=frontend|backend|fullstack"`
 }
 
+type CreateRequirementReq struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	TaskType    string `json:"task_type,options=feature|bugfix|refactor|test|docs|dependency"`
+	RiskLevel   string `json:"risk_level,options=L1|L2|L3"`
+	RepoId      int64  `json:"repo_id"`
+	BaseBranch  string `json:"base_branch"`
+	WorkBranch  string `json:"work_branch,optional"` // 为空时使用 ai/req-<id>
+}
+
 type CreateUserReq struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
@@ -31,8 +46,30 @@ type CreateUserReq struct {
 	Role        string `json:"role,options=admin|member"`
 }
 
+type Document struct {
+	Id        int64    `json:"id"`
+	Type      string   `json:"type"`
+	Version   int64    `json:"version"`
+	Content   string   `json:"content"`
+	Questions []string `json:"questions"`
+	Source    string   `json:"source"`
+	Confirmed bool     `json:"confirmed"`
+	CreatedAt string   `json:"created_at"`
+}
+
+type Job struct {
+	Type     string `json:"type"`
+	Status   string `json:"status"`
+	Error    string `json:"error"`
+	Progress string `json:"progress"`
+}
+
 type ListReposResp struct {
 	Items []Repo `json:"items"`
+}
+
+type ListRequirementsResp struct {
+	Items []Requirement `json:"items"`
 }
 
 type ListUsersResp struct {
@@ -42,6 +79,15 @@ type ListUsersResp struct {
 type LoginReq struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+}
+
+type Message struct {
+	Id        int64  `json:"id"`
+	Stage     string `json:"stage"`
+	Role      string `json:"role"`
+	Author    string `json:"author"`
+	Content   string `json:"content"`
+	CreatedAt string `json:"created_at"`
 }
 
 type Repo struct {
@@ -69,9 +115,48 @@ type RepoIdReq struct {
 	Id int64 `path:"id"`
 }
 
+type Requirement struct {
+	Id          int64  `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	TaskType    string `json:"task_type"`
+	RiskLevel   string `json:"risk_level"`
+	Status      string `json:"status"`
+	RepoId      int64  `json:"repo_id"`
+	Repo        string `json:"repo"`
+	BaseBranch  string `json:"base_branch"`
+	WorkBranch  string `json:"work_branch"`
+	CreatedBy   string `json:"created_by"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+type RequirementDetail struct {
+	Requirement Requirement `json:"requirement"`
+	Messages    []Message   `json:"messages"`
+	Documents   []Document  `json:"documents"`  // 所有版本，新版本在前
+	TestCases   []TestCase  `json:"test_cases"` // 最新 TD 的自测用例
+	Job         *Job        `json:"job"`
+}
+
+type RequirementIdReq struct {
+	Id int64 `path:"id"`
+}
+
 type ResetPasswordReq struct {
 	Id       int64  `path:"id"`
 	Password string `json:"password"`
+}
+
+type SaveDocumentReq struct {
+	Id      int64  `path:"id"`
+	BaseId  int64  `json:"base_id"` // 编辑所基于的版本，不是最新时拒绝
+	Content string `json:"content"`
+}
+
+type SendMessageReq struct {
+	Id      int64  `path:"id"`
+	Content string `json:"content"`
 }
 
 type SetupReq struct {
@@ -91,6 +176,17 @@ type SwitchBranchReq struct {
 	Id     int64  `path:"id"`
 	Branch string `json:"branch"`
 	From   string `json:"from,optional"` // 不为空时，从该分支新建 branch 并推送
+}
+
+type TestCase struct {
+	Code          string   `json:"code"`
+	AcCodes       []string `json:"ac_codes"`
+	Title         string   `json:"title"`
+	Priority      string   `json:"priority"`
+	Kind          string   `json:"kind"`
+	Preconditions string   `json:"preconditions"`
+	Steps         []string `json:"steps"`
+	Expected      string   `json:"expected"`
 }
 
 type UpdateRepoReq struct {

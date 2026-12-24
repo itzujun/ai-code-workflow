@@ -27,11 +27,11 @@ func NewSwitchBranchLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Swit
 }
 
 func (l *SwitchBranchLogic) SwitchBranch(req *types.SwitchBranchReq) (*types.Repo, error) {
-	defer l.svcCtx.LockRepo(req.Id)()
-	r, err := readyRepo(l.ctx, l.svcCtx.Store, req.Id)
+	r, err := ReadyRepo(l.ctx, l.svcCtx.Store, req.Id)
 	if err != nil {
 		return nil, err
 	}
+	defer gitops.Lock(r.LocalPath)()
 	branches, err := gitops.Branches(l.ctx, r.LocalPath)
 	if err != nil {
 		return nil, gitError(err)

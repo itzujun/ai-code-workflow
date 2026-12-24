@@ -17,7 +17,9 @@ const (
 	CloneEmpty   = "empty"
 	CloneFailed  = "failed"
 
-	JobCloneRepo = "clone_repo"
+	JobCloneRepo   = "clone_repo"
+	JobGeneratePRD = "generate_prd"
+	JobGenerateTD  = "generate_td"
 )
 
 var (
@@ -50,10 +52,17 @@ const repoCols = `id, git_url, canonical_url, kind, default_branch, current_bran
 	clone_error, build_cmd, lint_cmd, test_cmd, scan_cmd, risk_rules, commit_docs, created_at, updated_at`
 
 type Job struct {
-	Id     int64  `db:"id"`
-	RepoId int64  `db:"repo_id"`
-	Type   string `db:"type"`
+	Id            int64  `db:"id"`
+	RepoId        int64  `db:"repo_id"`        // 仅克隆任务
+	RequirementId int64  `db:"requirement_id"` // 仅需求任务
+	Type          string `db:"type"`
+	Status        string `db:"status"`
+	Error         string `db:"error"`
+	Progress      string `db:"progress"`
 }
+
+const jobCols = `id, COALESCE(repo_id, 0) AS repo_id, COALESCE(requirement_id, 0) AS requirement_id,
+	type, status, error, progress`
 
 type NewRepo struct {
 	GitUrl, CanonicalUrl, Kind, LocalPath string
@@ -146,13 +155,16 @@ func (s *Store) ClaimJob(ctx context.Context) (*Job, error) {
 		var rows []Job
 		if err := tx.QueryRowsCtx(ctx, &rows, `UPDATE jobs SET status = 'running', started_at = now()
 			WHERE id = (SELECT id FROM jobs WHERE status = 'queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
-			RETURNING id, repo_id, type`); err != nil {
+			RETURNING `+jobCols); err != nil {
 			return err
 		}
 		if len(rows) == 0 {
 			return nil
 		}
 		job = &rows[0]
+		if job.Type != JobCloneRepo {
+			return nil
+		}
 		_, err := tx.ExecCtx(ctx, `UPDATE repos SET clone_status = 'cloning', updated_at = now() WHERE id = $1`, job.RepoId)
 		return err
 	})

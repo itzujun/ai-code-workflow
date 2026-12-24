@@ -25,11 +25,11 @@ func NewListBranchesLogic(ctx context.Context, svcCtx *svc.ServiceContext) *List
 }
 
 func (l *ListBranchesLogic) ListBranches(req *types.RepoIdReq) (*types.BranchesResp, error) {
-	r, err := readyRepo(l.ctx, l.svcCtx.Store, req.Id)
+	r, err := ReadyRepo(l.ctx, l.svcCtx.Store, req.Id)
 	if err != nil {
 		return nil, err
 	}
-	defer l.svcCtx.LockRepo(r.Id)()
+	defer gitops.Lock(r.LocalPath)()
 	items, err := gitops.Branches(l.ctx, r.LocalPath)
 	if err != nil {
 		return nil, gitError(err)

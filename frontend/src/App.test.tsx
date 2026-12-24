@@ -87,6 +87,6 @@ test('管理员可以进入用户管理并添加用户', async () => {
 test('成员看不到用户管理', async () => {
   window.location.hash = '#users';
   renderApp({ initialized: true, user: { ...admin, role: 'member' } });
-  expect(await screen.findByRole('heading', { name: '仓库管理' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: '需求' })).toBeInTheDocument();
   expect(screen.queryByText('用户管理')).not.toBeInTheDocument();
 });

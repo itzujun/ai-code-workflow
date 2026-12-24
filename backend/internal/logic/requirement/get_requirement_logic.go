@@ -1,0 +1,85 @@
+package requirement
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/itzujun/ai-code-workflow/backend/internal/apperr"
+	"github.com/itzujun/ai-code-workflow/backend/internal/store"
+	"github.com/itzujun/ai-code-workflow/backend/internal/svc"
+	"github.com/itzujun/ai-code-workflow/backend/internal/types"
+
+	"github.com/zeromicro/go-zero/core/logx"
+)
+
+type GetRequirementLogic struct {
+	logx.Logger
+	ctx    context.Context
+	svcCtx *svc.ServiceContext
+}
+
+func NewGetRequirementLogic(ctx context.Context, svcCtx *svc.ServiceContext) *GetRequirementLogic {
+	return &GetRequirementLogic{
+		Logger: logx.WithContext(ctx),
+		ctx:    ctx,
+		svcCtx: svcCtx,
+	}
+}
+
+func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*types.RequirementDetail, error) {
+	s := l.svcCtx.Store
+	r, err := s.GetRequirement(l.ctx, req.Id)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	// 先读任务再读内容：任务显示完成时，读到的一定是完成后的内容。
+	job, err := s.LatestJob(l.ctx, r.Id)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	msgs, err := s.Messages(l.ctx, r.Id)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	docs, err := s.Documents(l.ctx, r.Id)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	resp := &types.RequirementDetail{
+		Requirement: *toRequirement(r),
+		Messages:    make([]types.Message, 0, len(msgs)),
+		Documents:   make([]types.Document, 0, len(docs)),
+		TestCases:   []types.TestCase{},
+	}
+	if job != nil {
+		resp.Job = &types.Job{Type: job.Type, Status: job.Status, Error: job.Error, Progress: job.Progress}
+	}
+	for _, m := range msgs {
+		resp.Messages = append(resp.Messages, types.Message{Id: m.Id, Stage: m.Stage, Role: m.Role,
+			Author: m.Author, Content: m.Content, CreatedAt: m.CreatedAt.Format(time.RFC3339)})
+	}
+	var td int64
+	for _, d := range docs {
+		questions := []string{}
+		if err := json.Unmarshal([]byte(d.Questions), &questions); err != nil {
+			return nil, apperr.Internal(err)
+		}
+		resp.Documents = append(resp.Documents, types.Document{Id: d.Id, Type: d.Type, Version: d.Version,
+			Content: d.Content, Questions: questions, Source: d.Source, Confirmed: d.Confirmed,
+			CreatedAt: d.CreatedAt.Format(time.RFC3339)})
+		if td == 0 && d.Type == store.DocTD {
+			td = d.Id
+		}
+	}
+	if td != 0 {
+		cases, err := s.TestCases(l.ctx, td)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		for _, c := range cases {
+			resp.TestCases = append(resp.TestCases, types.TestCase(c))
+		}
+	}
+	return resp, nil
+}

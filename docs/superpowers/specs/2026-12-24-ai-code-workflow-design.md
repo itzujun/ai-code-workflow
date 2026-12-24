@@ -224,14 +224,14 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 
 ### 8.2 调用方式
 
-使用 `claude -p --output-format stream-json --verbose`，逐行解析并写入 `job_events`。同一阶段的后续对话用 `--resume` 延续会话。
+使用 `claude -p --output-format stream-json --verbose`，逐行解析并写入 `job_events`。每次任务都传入完整上下文（需求、已确认文档、当前文档、对话记录），不使用 `--resume`，这样可以安全重试，也能看到人工编辑。
 
 | 场景 | 可用工具 | 目录 |
 |---|---|---|
 | PRD、TD、AI 复审 | `Read`、`Grep`、`Glob` | 仓库副本与附件目录 |
 | 编码、修复 | 另加 `Edit`、`Write` | 需求 worktree 与附件目录 |
 
-- 通过 `--tools` 限定工具，用 `--strict-mcp-config` 排除用户的 MCP 服务。AI 没有 Bash，不能自行执行命令、提交或推送。
+- 通过 `--tools` 限定工具，用 `--restricted` 把文件读取限制在工作目录内，用 `--strict-mcp-config` 和独立的配置目录排除用户的 MCP 服务与设置。AI 没有 Bash，不能自行执行命令、提交或推送。
 - PRD、TD 和自测用例通过 `--json-schema` 返回结构化结果：回复内容、文档全文、用例列表、待确认问题；校验通过后由后端保存。
 - 修复任务的输入为 TD、当前改动、失败检查的输出末尾部分和 AI 复审的严重问题。
 - 单次任务默认超时 30 分钟，可配置；超时后终止整个进程组。
@@ -280,7 +280,7 @@ React 前端 ── REST / SSE ── go-zero 单进程 ── PostgreSQL（本�
 ## 13. 实施顺序
 
 1. 工程骨架、数据库迁移、仓库管理
-2. 需求、附件、对话、PRD、TD 和自测用例
+2. 需求、对话、PRD、TD 和自测用例（已完成）；随后补充附件、Issue 导入和 L1 自动确认
 3. 编码、检查、自测结果、风险判定、自动修复与实时日志
 4. AI 复审、PR、人工审核、合并
 

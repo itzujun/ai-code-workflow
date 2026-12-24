@@ -1,0 +1,9 @@
+.markdown { overflow-wrap: anywhere; line-height: 1.7; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown h2 { font-size: 18px; margin: 24px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #eee; }
+.markdown h3 { font-size: 16px; }
+.markdown pre { padding: 12px; overflow-x: auto; background: #f6f8fa; border-radius: 6px; }
+.markdown code { font-size: 13px; }
+.markdown table { display: block; overflow-x: auto; border-collapse: collapse; }
+.markdown th, .markdown td { padding: 6px 12px; border: 1px solid #ddd; text-align: left; }

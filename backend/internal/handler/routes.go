@@ -9,6 +9,7 @@ import (
 
 	auth "github.com/itzujun/ai-code-workflow/backend/internal/handler/auth"
 	repo "github.com/itzujun/ai-code-workflow/backend/internal/handler/repo"
+	requirement "github.com/itzujun/ai-code-workflow/backend/internal/handler/requirement"
 	user "github.com/itzujun/ai-code-workflow/backend/internal/handler/user"
 	"github.com/itzujun/ai-code-workflow/backend/internal/svc"
 
@@ -103,10 +104,84 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/repos/:id/branch",
 					Handler: repo.SwitchBranchHandler(serverCtx),
 				},
+			}...,
+		),
+		rest.WithPrefix("/api"),
+		rest.WithTimeout(60000*time.Millisecond),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
 				{
 					Method:  http.MethodGet,
 					Path:    "/repos/:id/branches",
 					Handler: repo.ListBranchesHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api"),
+		rest.WithTimeout(60000*time.Millisecond),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/requirements",
+					Handler: requirement.ListRequirementsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/requirements/:id",
+					Handler: requirement.GetRequirementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/requirements/:id/approvals",
+					Handler: requirement.ApproveHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/requirements/:id/cancel",
+					Handler: requirement.CancelHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/requirements/:id/documents",
+					Handler: requirement.SaveDocumentHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/requirements/:id/messages",
+					Handler: requirement.SendMessageHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/requirements/:id/reopen",
+					Handler: requirement.ReopenHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/requirements/:id/retry",
+					Handler: requirement.RetryHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
+				{
+					Method:  http.MethodPost,
+					Path:    "/requirements",
+					Handler: requirement.CreateRequirementHandler(serverCtx),
 				},
 			}...,
 		),

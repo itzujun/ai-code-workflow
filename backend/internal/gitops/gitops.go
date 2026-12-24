@@ -11,8 +11,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
-	"time"
+	"sync"
+
+	"github.com/itzujun/ai-code-workflow/backend/internal/proc"
 )
 
 var (
@@ -24,6 +25,16 @@ var (
 )
 
 const maxErrorLen = 2000
+
+var locks sync.Map
+
+// Lock 避免同一仓库目录同时执行多个 git 操作，返回解锁函数。
+func Lock(dir string) func() {
+	v, _ := locks.LoadOrStore(dir, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
 
 // Redact 隐藏常见的凭据格式。
 func Redact(s string) string {
@@ -98,6 +109,26 @@ func Branches(ctx context.Context, dir string) ([]string, error) {
 	return branches, nil
 }
 
+// EnsureWorktree 让 dest 成为 repoDir 的 worktree，并停在远程 base 分支的最新提交。
+// 用于只读分析：不创建分支，有本地改动时报错。
+func EnsureWorktree(ctx context.Context, repoDir, dest, base string) error {
+	if _, err := run(ctx, repoDir, "fetch", "--prune", "origin"); err != nil {
+		return err
+	}
+	ref := "refs/remotes/origin/" + base
+	if _, err := os.Stat(dest); err == nil {
+		_, err = run(ctx, dest, "switch", "--detach", ref)
+		return err
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := run(ctx, repoDir, "worktree", "prune"); err != nil {
+		return err
+	}
+	_, err := run(ctx, repoDir, "worktree", "add", "--detach", dest, ref)
+	return err
+}
+
 // ValidBranchName 按 git 的规则检查新分支名。
 func ValidBranchName(ctx context.Context, name string) bool {
 	if name == "" || name == "HEAD" || len(name) > 200 || strings.HasPrefix(name, "-") {
@@ -143,9 +174,7 @@ func run(ctx context.Context, dir string, args ...string) (string, error) {
 		"LC_ALL=C",
 	)
 	// git 会启动子进程，取消时要终止整个进程组。
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 2 * time.Second
+	proc.KillGroupOnCancel(cmd)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

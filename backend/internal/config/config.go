@@ -14,10 +14,19 @@ type Config struct {
 	DataDir        string `json:",optional"`
 	AllowedOrigins []string
 	Worker         WorkerConf
+	AI             AIConf
+}
+
+// AIConf 是服务端 AI 的配置。API Key 只从环境变量 DEEPSEEK_API_KEY 读取。
+type AIConf struct {
+	Bin     string        `json:",default=claude"`
+	BaseURL string        `json:",default=https://api.deepseek.com/anthropic"`
+	Model   string        `json:",default=deepseek-flash"`
+	Timeout time.Duration `json:",default=30m"`
 }
 
 type WorkerConf struct {
-	Concurrency  int           `json:",default=2,range=[1:16]"`
+	Concurrency  int           `json:",default=4,range=[1:16]"`
 	CloneTimeout time.Duration `json:",default=30m"`
 }
 

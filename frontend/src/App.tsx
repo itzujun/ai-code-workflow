@@ -6,6 +6,8 @@ import { getAuthStatus, logout } from './auth/api';
 import { ChangePasswordModal } from './auth/ChangePasswordModal';
 import { LoginPage } from './auth/LoginPage';
 import { ReposPage } from './repos/ReposPage';
+import { RequirementPage } from './requirements/RequirementPage';
+import { RequirementsPage } from './requirements/RequirementsPage';
 import type { User } from './users/api';
 import { UsersPage } from './users/UsersPage';
 
@@ -37,7 +39,8 @@ function Shell({ user }: { user: User }) {
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash);
   const client = useQueryClient();
   const isAdmin = user.role === 'admin';
-  const page = isAdmin && hash === '#users' ? 'users' : 'repos';
+  const requirementId = Number(/^#requirements\/(\d+)$/.exec(hash)?.[1]);
+  const page = isAdmin && hash === '#users' ? 'users' : hash === '#repos' ? 'repos' : 'requirements';
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: async () => {
@@ -61,7 +64,7 @@ function Shell({ user }: { user: User }) {
           onClick={({ key }) => {
             window.location.hash = key;
           }}
-          items={[{ key: 'repos', label: '仓库管理' }, ...(isAdmin ? [{ key: 'users', label: '用户管理' }] : [])]}
+          items={[{ key: 'requirements', label: '需求' }, { key: 'repos', label: '仓库管理' }, ...(isAdmin ? [{ key: 'users', label: '用户管理' }] : [])]}
         />
         <Dropdown
           trigger={['click']}
@@ -79,7 +82,10 @@ function Shell({ user }: { user: User }) {
       </Layout.Header>
       <Layout.Content style={{ padding: 24 }}>
         {signOut.error && <Alert type="error" showIcon title={signOut.error.message} style={{ marginBottom: 16 }} />}
-        {page === 'users' ? <UsersPage /> : <ReposPage canManage={isAdmin} />}
+        {page === 'users' && <UsersPage />}
+        {page === 'repos' && <ReposPage canManage={isAdmin} />}
+        {page === 'requirements' &&
+          (requirementId ? <RequirementPage key={requirementId} id={requirementId} /> : <RequirementsPage />)}
       </Layout.Content>
       {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
     </Layout>

@@ -4,7 +4,7 @@
 
 直接让 AI 写代码，常见的问题是需求没说清、改动难以追溯、测试没跑就提交。本项目把开发过程拆成固定的阶段，由后端控制能否进入下一步：AI 负责执行，人负责决定。
 
-> **项目状态：开发中。** 目前只完成了仓库管理和用户管理，下文的完整流程是 v1.0 的目标，进度见[开发进度](#开发进度)。
+> **项目状态：开发中。** 目前可以从需求走到确认技术方案，还不能自动写代码。下文的完整流程是 v1.0 的目标，进度见[开发进度](#开发进度)。
 
 ## 工作流程
 
@@ -46,17 +46,19 @@ flowchart LR
 ## 开发进度
 
 - [x] **第 1 步**：工程骨架、数据库迁移、仓库管理、用户管理
-- [ ] **第 2 步**：需求、附件、AI 对话、PRD、TD 和自测用例
+- [x] **第 2 步**：需求、AI 对话、PRD、TD 和自测用例
+- [ ] **第 2 步补充**：附件、GitHub Issue 导入、L1 自动确认
 - [ ] **第 3 步**：AI 编码、自动检查与修复、实时日志
 - [ ] **第 4 步**：AI 复审、PR、人工审核与合并
 
-现在可以使用的功能：添加 GitHub 仓库并自动克隆、切换或新建分支、配置检查命令与风险路径规则；创建账号、分配管理员或成员角色、停用账号。
+现在可以使用的功能：添加 GitHub 仓库并自动克隆、切换或新建分支、配置检查命令与风险路径规则；提交需求并指定分支，与 AI 对话生成 PRD、TD 和自测用例，人工编辑与确认；创建账号、分配管理员或成员角色、停用账号。
 
 ## 快速开始
 
 ### 环境要求
 
 - Go 1.26、Node.js 22、pnpm、git
+- Claude Code CLI（`claude` 命令），以及 [DeepSeek API Key](https://platform.deepseek.com/api_keys)，用于 AI 功能
 - 本机正在运行的 PostgreSQL 17，当前系统用户可以免密连接并创建数据库
 
 目前只在 macOS 上验证过。
@@ -67,6 +69,7 @@ flowchart LR
 git clone https://github.com/itzujun/ai-code-workflow.git
 cd ai-code-workflow
 make db    # 首次运行：创建开发库和测试库
+export DEEPSEEK_API_KEY=你的key   # 不设置也能启动，但不能使用 AI
 make api   # 启动后端，自动执行数据库迁移
 ```
 
@@ -99,6 +102,8 @@ make web
 | `AllowedOrigins` | 允许访问后端的前端地址 |
 | `Worker.Concurrency` | 同时执行的后台任务数 |
 | `Worker.CloneTimeout` | 单次克隆的超时时间 |
+| `AI.Model` | 使用的模型，默认 `deepseek-flash` |
+| `AI.Timeout` | 单次 AI 任务的超时时间 |
 
 运行测试时可以用环境变量 `TEST_DATABASE_URL` 指定其他测试库。
 
@@ -109,7 +114,7 @@ make web
 | 后端 | Go、go-zero |
 | 前端 | React、TypeScript、Vite、Ant Design |
 | 数据库与任务队列 | PostgreSQL |
-| AI（第 2 步接入） | Claude Code CLI 作为执行工具，模型使用 DeepSeek |
+| AI | Claude Code CLI 作为执行工具，模型使用 DeepSeek |
 
 ```
 backend/
@@ -120,9 +125,11 @@ backend/
     store/             数据读写与任务领取
     auth/ middleware/  密码、会话与访问控制
     worker/            后台任务执行
+    pipeline/ agent/   AI 各阶段的任务与 Claude Code 调用
     gitops/ giturl/    git 操作与仓库地址校验
     detect/            检查命令建议
 frontend/
+  src/requirements/    需求、对话与文档页面
   src/repos/           仓库管理页面
   src/users/ auth/     用户管理与登录页面
 docs/superpowers/
@@ -137,4 +144,4 @@ docs/superpowers/
 - **只在本机使用**：服务只监听 `127.0.0.1`。登录功能用于区分操作人和权限，不代表可以暴露到局域网或公网。
 - **共用 GitHub 身份**：所有平台用户共用本机的 git 和 GitHub 登录。
 - **只添加可信仓库**：后续步骤会以当前用户的权限运行仓库中的编译和测试命令，目前的设计不提供沙箱隔离。
-- **数据会发送给模型服务**：接入 AI 后，需求、附件和相关代码会发送给 DeepSeek 处理。
+- **数据会发送给模型服务**：提交需求后，需求、对话和相关代码会发送给 DeepSeek 处理。
