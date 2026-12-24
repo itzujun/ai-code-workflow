@@ -67,7 +67,7 @@ func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (j
 		"--output-format", "stream-json", "--verbose",
 		"--restricted", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
 		"--permission-mode", mode, "--tools", tools,
-		"--append-system-prompt", req.System, "--json-schema", req.Schema)
+		"--append-system-prompt", req.System+narrationPrompt, "--json-schema", req.Schema)
 	cmd.Dir = req.Dir
 	cmd.Env = c.env(key)
 	cmd.Stdin = strings.NewReader(req.Prompt)
@@ -187,6 +187,7 @@ func readEvents(r io.Reader, dir string, progress func(string), onUsage func(Usa
 				Content []struct {
 					Type  string `json:"type"`
 					Name  string `json:"name"`
+					Text  string `json:"text"`
 					Input struct {
 						FilePath string `json:"file_path"`
 						Pattern  string `json:"pattern"`
@@ -203,6 +204,9 @@ func readEvents(r io.Reader, dir string, progress func(string), onUsage func(Usa
 					onUsage(totalUsage(nil, messages))
 				}
 				for _, c := range ev.Message.Content {
+					if text := narration(c.Text); c.Type == "text" && text != "" {
+						progress(NarrationPrefix + text)
+					}
 					if c.Type != "tool_use" {
 						continue
 					}
@@ -231,6 +235,23 @@ func readEvents(r io.Reader, dir string, progress func(string), onUsage func(Usa
 			return res, totalUsage(res, messages), err
 		}
 	}
+}
+
+// 让用户能看懂 AI 在做什么。
+const narrationPrompt = `
+
+工作过程说明：每次开始一项新的工作前（例如阅读某部分代码、开始修改、处理某个问题），先用一句不超过 40 字的简体中文说明接下来做什么和原因，再调用工具。不要每次调用工具都说明。`
+
+// NarrationPrefix 标记 AI 对自己动作的说明，前端据此突出显示。
+const NarrationPrefix = "说明："
+
+// narration 把 AI 的说明压缩成一行。
+func narration(s string) string {
+	s = strings.ReplaceAll(strings.Join(strings.Fields(gitops.Redact(s)), " "), "\x00", "")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "…"
+	}
+	return s
 }
 
 func relative(dir, path string) string {

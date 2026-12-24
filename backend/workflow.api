@@ -297,10 +297,33 @@ type (
 		Note   string `json:"note,optional"`
 	}
 	Job {
-		Type     string `json:"type"`
-		Status   string `json:"status"`
-		Error    string `json:"error"`
-		Progress string `json:"progress"`
+		Type           string   `json:"type"`
+		Status         string   `json:"status"`
+		Error          string   `json:"error"`
+		Progress       string   `json:"progress"`
+		Phases         []string `json:"phases"` // 依次经过的阶段：prepare、precheck、write、commit、check
+		Round          int64    `json:"round"` // 自动修复轮次
+		StartedAt      string   `json:"started_at"`
+		PhaseStartedAt string   `json:"phase_started_at"`
+	}
+	JobRun {
+		Id         int64  `json:"id"`
+		Type       string `json:"type"`
+		Status     string `json:"status"`
+		Error      string `json:"error"`
+		StartedAt  string `json:"started_at"`
+		FinishedAt string `json:"finished_at"`
+		EventCount int64  `json:"event_count"`
+	}
+	JobRunsResp {
+		Items []JobRun `json:"items"` // 新的在前
+	}
+	JobEventsReq {
+		Id    int64 `path:"id"`
+		JobId int64 `path:"job_id"`
+	}
+	JobEventsResp {
+		Items []JobEvent `json:"items"` // 按时间顺序
 	}
 	RequirementDetail {
 		Requirement Requirement   `json:"requirement"`
@@ -380,6 +403,12 @@ service workflow {
 
 	@handler Retry
 	post /requirements/:id/retry (RequirementIdReq)
+
+	@handler ListJobs
+	get /requirements/:id/jobs (RequirementIdReq) returns (JobRunsResp)
+
+	@handler GetJobEvents
+	get /requirements/:id/jobs/:job_id/events (JobEventsReq) returns (JobEventsResp)
 
 	@handler GetDiff
 	get /requirements/:id/diff (RequirementIdReq) returns (DiffResp)

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -56,13 +57,47 @@ func (s *Store) AddCheckRun(ctx context.Context, job *Job, c CheckRun) error {
 	return err
 }
 
-// Events 返回需求最近一次任务的最后 200 条日志，按时间顺序。
+// Events 返回需求最近一次任务的最后 1000 条日志，按时间顺序。
 func (s *Store) Events(ctx context.Context, reqID int64) ([]JobEvent, error) {
 	var items []JobEvent
 	err := s.conn.QueryRowsCtx(ctx, &items, `SELECT id, content, created_at FROM (
 		SELECT id, content, created_at FROM job_events
-		WHERE job_id = (SELECT max(id) FROM jobs WHERE requirement_id = $1) ORDER BY id DESC LIMIT 200) e ORDER BY id`, reqID)
+		WHERE job_id = (SELECT max(id) FROM jobs WHERE requirement_id = $1) ORDER BY id DESC LIMIT 1000) e ORDER BY id`, reqID)
 	return items, err
+}
+
+type JobRun struct {
+	Id         int64        `db:"id"`
+	Type       string       `db:"type"`
+	Status     string       `db:"status"`
+	Error      string       `db:"error"`
+	StartedAt  sql.NullTime `db:"started_at"`
+	FinishedAt sql.NullTime `db:"finished_at"`
+	EventCount int64        `db:"event_count"`
+}
+
+// JobRuns 返回需求的全部执行记录，新的在前。
+func (s *Store) JobRuns(ctx context.Context, reqID int64) ([]JobRun, error) {
+	var items []JobRun
+	err := s.conn.QueryRowsCtx(ctx, &items, `SELECT id, type, status, error, started_at, finished_at,
+		(SELECT count(*) FROM job_events WHERE job_id = jobs.id) AS event_count
+		FROM jobs WHERE requirement_id = $1 ORDER BY id DESC`, reqID)
+	return items, err
+}
+
+// JobEvents 返回需求某次执行的完整日志，按时间顺序。
+func (s *Store) JobEvents(ctx context.Context, reqID, jobID int64) ([]JobEvent, error) {
+	var items []JobEvent
+	err := s.conn.QueryRowsCtx(ctx, &items, `SELECT e.id, e.content, e.created_at FROM job_events e
+		JOIN jobs j ON j.id = e.job_id WHERE j.id = $2 AND j.requirement_id = $1 ORDER BY e.id`, reqID, jobID)
+	return items, err
+}
+
+// SetPhase 记录任务进入新的阶段，round 是自动修复轮次。
+func (s *Store) SetPhase(ctx context.Context, jobID int64, phase string, round int) error {
+	_, err := s.conn.ExecCtx(ctx, `UPDATE jobs SET phases = CASE WHEN phases = '' THEN $2 ELSE phases || ',' || $2 END,
+		phase_started_at = now(), round = $3 WHERE id = $1 AND status = 'running'`, jobID, phase, round)
+	return err
 }
 
 // SetCommits 记录工作分支的分叉点和最新提交。

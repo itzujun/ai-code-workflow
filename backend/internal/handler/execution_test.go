@@ -1,6 +1,7 @@
 package handler_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,6 +62,9 @@ func TestCodingFixesFailureThenManualCase(t *testing.T) {
 	if n := len(d.CheckRuns); n != 5 || !d.CheckRuns[n-1].IsBaseline || d.CheckRuns[2].Passed || !d.CheckRuns[0].Passed {
 		t.Fatalf("unexpected check runs %+v", d.CheckRuns)
 	}
+	if got := strings.Join(d.Job.Phases, " "); got != "prepare precheck write commit check write commit check" || d.Job.Round != 1 || d.Job.StartedAt == "" {
+		t.Fatalf("job progress %+v", d.Job)
+	}
 	var steps []string
 	for _, e := range d.Timeline {
 		steps = append(steps, e.Status)
@@ -81,6 +85,19 @@ func TestCodingFixesFailureThenManualCase(t *testing.T) {
 	}
 	if got := strings.Join(stages, " "); got != "prd td code fix" {
 		t.Fatalf("usage stages %s", got)
+	}
+
+	// 以前的执行日志仍然可以查看，但不能通过其他需求读取
+	var runs types.JobRunsResp
+	api.call("GET", "/api/requirements/1/jobs", "", &runs)
+	if len(runs.Items) != 3 || runs.Items[2].Type != "generate_prd" || runs.Items[2].EventCount == 0 || runs.Items[2].FinishedAt == "" {
+		t.Fatalf("job runs %+v", runs.Items)
+	}
+	var old, other types.JobEventsResp
+	api.call("GET", fmt.Sprintf("/api/requirements/1/jobs/%d/events", runs.Items[2].Id), "", &old)
+	api.call("GET", fmt.Sprintf("/api/requirements/2/jobs/%d/events", runs.Items[2].Id), "", &other)
+	if int64(len(old.Items)) != runs.Items[2].EventCount || len(other.Items) != 0 {
+		t.Fatalf("events %d, other %d", len(old.Items), len(other.Items))
 	}
 
 	var diff types.DiffResp

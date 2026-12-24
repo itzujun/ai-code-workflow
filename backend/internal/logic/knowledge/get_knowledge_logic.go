@@ -7,6 +7,7 @@ import (
 
 	"github.com/itzujun/ai-code-workflow/backend/internal/apperr"
 	"github.com/itzujun/ai-code-workflow/backend/internal/gitops"
+	"github.com/itzujun/ai-code-workflow/backend/internal/logic/jobview"
 	repologic "github.com/itzujun/ai-code-workflow/backend/internal/logic/repo"
 	"github.com/itzujun/ai-code-workflow/backend/internal/pipeline"
 	"github.com/itzujun/ai-code-workflow/backend/internal/svc"
@@ -55,9 +56,7 @@ func (l *GetKnowledgeLogic) GetKnowledge(req *types.RepoIdReq) (*types.Knowledge
 	for _, u := range usage {
 		resp.Usage = append(resp.Usage, types.Usage(u))
 	}
-	if job != nil {
-		resp.Job = &types.Job{Type: job.Type, Status: job.Status, Error: job.Error, Progress: job.Progress}
-	}
+	resp.Job = jobview.From(job)
 	for _, t := range pipeline.Topics {
 		item := types.KnowledgeDoc{Topic: t.Key, Title: t.Title, Sources: []string{}}
 		for _, d := range docs {

@@ -24,7 +24,7 @@ const base: Detail = {
   usage: [],
   check_runs: [],
   events: [],
-  job: { type: 'generate_prd', status: 'succeeded', error: '', progress: '' },
+  job: { type: 'generate_prd', status: 'succeeded', error: '', progress: '', phases: [], round: 0, started_at: '', phase_started_at: '' },
 };
 
 const posted: [string, unknown][] = [];
@@ -64,7 +64,7 @@ test('有待确认问题时不能确认，可以在对话中回答', async () =>
 });
 
 test('失败时显示原因并可以重试', async () => {
-  show(<RequirementPage id={1} />, () => ({ ...base, documents: [], job: { ...base.job, status: 'failed', error: '没有设置 KEY' } }));
+  show(<RequirementPage id={1} />, () => ({ ...base, documents: [], job: { ...base.job!, status: 'failed', error: '没有设置 KEY' } }));
   expect(await screen.findByText('没有设置 KEY')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: '重试' }));
   await waitFor(() => expect(posted[0][0]).toBe('/api/requirements/1/retry'));
@@ -110,7 +110,7 @@ const coded: Detail = {
     { code: 'TC-1', ac_codes: ['AC-1'], title: '自动', priority: 'P0', kind: 'auto', preconditions: '', steps: ['a'], expected: 'b', test_ref: 'a::b', result: 'passed', note: '' },
     { code: 'TC-2', ac_codes: ['AC-2'], title: '手工', priority: 'P1', kind: 'manual', preconditions: '', steps: ['a'], expected: 'b', test_ref: '', result: '', note: '' },
   ],
-  job: { type: 'code', status: 'succeeded', error: '', progress: '' },
+  job: { ...base.job!, type: 'code' },
 };
 const diff = {
   files: [{ path: 'a.go', additions: 1, deletions: 1 }, { path: 'b.go', additions: 1, deletions: 0 }],
@@ -141,7 +141,7 @@ test('手工用例失败时必须填写原因，自动用例不能标记', async
 
 test('旧版本确认过的需求可以开始编码', async () => {
   show(<RequirementPage id={1} />, () => ({
-    ...base, requirement: { ...base.requirement, status: 'coding' }, job: { ...base.job, type: 'generate_td' },
+    ...base, requirement: { ...base.requirement, status: 'coding' }, job: { ...base.job!, type: 'generate_td' },
   }));
   await userEvent.click(await screen.findByRole('button', { name: '开始编码' }));
   await waitFor(() => expect(posted[0][0]).toBe('/api/requirements/1/retry'));
@@ -166,4 +166,54 @@ test('对话显示每条消息的时间', async () => {
   }));
   await screen.findByText('补充说明');
   expect(screen.getByTitle(new Date(time).toLocaleString('zh-CN'))).toBeInTheDocument();
+});
+
+test('执行时显示当前步骤和 AI 的动作', async () => {
+  const now = new Date().toISOString();
+  show(<RequirementPage id={1} />, () => ({
+    ...base,
+    requirement: { ...base.requirement, status: 'coding' },
+    events: [
+      { id: 1, content: '说明：先看存储代码', created_at: now },
+      { id: 2, content: '正在阅读 store.go', created_at: now },
+    ],
+    check_runs: [
+      { id: 1, kind: 'lint', round: 0, is_baseline: false, command: 'make lint', commit_sha: 'a', passed: false, output: '', duration_ms: 1, created_at: now },
+    ],
+    job: { ...base.job!, type: 'code', status: 'running', phases: ['prepare', 'precheck', 'write'], started_at: now },
+  }));
+  expect(await screen.findByText('AI 正在编写代码')).toBeInTheDocument();
+  expect(screen.getByText(/上次没有通过：Lint/)).toBeInTheDocument();
+  expect(screen.getByText('先看存储代码')).toBeInTheDocument();
+  expect(screen.getByText('阅读 store.go')).toBeInTheDocument();
+});
+
+test('检查结果显示完成时间', async () => {
+  const time = '2026-01-02T03:04:05Z';
+  show(<RequirementPage id={1} />, (url) => (url.endsWith('/diff') ? diff : {
+    ...coded,
+    check_runs: [
+      { id: 1, kind: 'lint', round: 0, is_baseline: false, command: 'make lint', commit_sha: 'a', passed: true, output: '', duration_ms: 1500, created_at: time },
+    ],
+  }));
+  await userEvent.click(await screen.findByRole('tab', { name: '检查结果' }));
+  const local = new Date(time).toLocaleString('zh-CN', { hour12: false });
+  expect(await screen.findByText(new RegExp(`${local} 完成 · 用时 1.5 秒`))).toBeInTheDocument();
+});
+
+test('可以查看以前的执行日志', async () => {
+  const at = '2026-01-01T00:00:00Z';
+  const run = { type: 'code', error: '', started_at: at, finished_at: at, event_count: 1 };
+  show(<RequirementPage id={1} />, (url) => {
+    if (url.endsWith('/jobs')) return { items: [{ ...run, id: 2, status: 'succeeded' }, { ...run, id: 1, status: 'failed', error: '检查没有通过' }] };
+    if (url.endsWith('/jobs/1/events')) return { items: [{ id: 1, content: '以前的日志', created_at: at }] };
+    return url.endsWith('/diff') ? diff : { ...coded, events: [{ id: 9, content: '最近的日志', created_at: at }] };
+  });
+  await userEvent.click(await screen.findByRole('tab', { name: '执行日志' }));
+  expect(await screen.findByText('最近的日志')).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole('combobox', { name: '选择执行记录' }));
+  await userEvent.click(await screen.findByText(/编码（未完成/));
+  expect(await screen.findByText('以前的日志')).toBeInTheDocument();
+  expect(screen.getByText('检查没有通过')).toBeInTheDocument();
+  expect(screen.queryByText('最近的日志')).not.toBeInTheDocument();
 });

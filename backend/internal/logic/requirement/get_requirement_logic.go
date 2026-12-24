@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/itzujun/ai-code-workflow/backend/internal/apperr"
+	"github.com/itzujun/ai-code-workflow/backend/internal/logic/jobview"
 	"github.com/itzujun/ai-code-workflow/backend/internal/store"
 	"github.com/itzujun/ai-code-workflow/backend/internal/svc"
 	"github.com/itzujun/ai-code-workflow/backend/internal/types"
@@ -56,9 +57,7 @@ func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*type
 		CheckRuns:   []types.CheckRun{},
 		Events:      []types.JobEvent{},
 	}
-	if job != nil {
-		resp.Job = &types.Job{Type: job.Type, Status: job.Status, Error: job.Error, Progress: job.Progress}
-	}
+	resp.Job = jobview.From(job)
 	for _, m := range msgs {
 		resp.Messages = append(resp.Messages, types.Message{Id: m.Id, Stage: m.Stage, Role: m.Role,
 			Author: m.Author, Content: m.Content, CreatedAt: m.CreatedAt.Format(time.RFC3339)})

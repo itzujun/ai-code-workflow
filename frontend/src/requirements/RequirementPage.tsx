@@ -4,10 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import {
   act, approve, getRequirement, sendMessage, statusView, taskTypes, type Detail, type Stage, type Status,
 } from './api';
-import { ChecksPanel, EventsPanel } from './ChecksPanel';
+import { checkNames, ChecksPanel } from './ChecksPanel';
+import { EventsPanel } from './EventsPanel';
 import { DiffPanel } from './DiffPanel';
 import { DocumentPanel } from './DocumentPanel';
 import { Markdown } from '../Markdown';
+import { LiveActivity, ProgressPanel } from './ProgressPanel';
+import { failedKinds } from './progress';
 import { formatTokens, totalTokens, UsagePanel, type Usage } from '../usage';
 import { formatDuration, formatTime, stepOf, stepTimes } from './timeline';
 import { TestCasesPanel } from './TestCasesPanel';
@@ -117,6 +120,18 @@ export function RequirementPage({ id }: { id: number }) {
       {step !== undefined && <Steps size="small" current={step} items={steps.map((title, i) => ({ title, content: stepContent(i) }))} />}
       {run.error && <Alert type="error" showIcon title={run.error.message} />}
       {query.error && <Alert type="warning" showIcon title={`刷新失败：${query.error.message}`} />}
+      {busy && job && <ProgressPanel job={job} events={events} checkRuns={check_runs} />}
+      {!busy && job?.status !== 'failed' && (stage === 'prd' || stage === 'td') && current && (
+        <Alert
+          type="info"
+          showIcon
+          title={
+            current.questions.length > 0
+              ? `等你回答 ${current.questions.length} 个问题，请在对话中回复`
+              : `等你确认${stage === 'prd' ? '需求' : '技术方案'}：请阅读右侧文档，没有问题就点击右上角的确认按钮，需要修改就在对话中说明`
+          }
+        />
+      )}
       {r.risk_reason && <Alert type="warning" showIcon title={`风险等级已提高到 L3：${r.risk_reason}`} />}
       {r.status === 'reviewing' && !busy && (
         <Alert
@@ -131,7 +146,13 @@ export function RequirementPage({ id }: { id: number }) {
           type="error"
           showIcon
           title={stage === 'code' ? '编码没有完成' : 'AI 执行失败'}
-          description={<span style={{ whiteSpace: 'pre-wrap' }}>{job.error}</span>}
+          description={
+            <span style={{ whiteSpace: 'pre-wrap' }}>
+              {stage === 'code' && failedKinds(check_runs).length > 0 &&
+                `没有通过：${failedKinds(check_runs).map((k) => checkNames[k]).join('、')}，详情见“检查结果”。\n`}
+              {job.error}
+            </span>
+          }
           action={<Button onClick={() => run.mutate(() => act(id, 'retry'))}>{stage === 'code' ? '继续' : '重试'}</Button>}
         />
       )}
@@ -169,7 +190,7 @@ export function RequirementPage({ id }: { id: number }) {
                 { key: 'diff', label: '代码改动', children: <DiffPanel requirementId={id} headSha={r.head_sha ?? ''} /> },
                 { key: 'checks', label: '检查结果', children: <ChecksPanel items={check_runs} /> },
                 { key: 'usage', label: 'Token 用量', children: <UsagePanel items={usage} running={busy} /> },
-                { key: 'events', label: '执行日志', children: <EventsPanel items={events} /> },
+                { key: 'events', label: '执行日志', children: <EventsPanel requirementId={id} latest={events} jobKey={`${job?.started_at}-${job?.status}`} /> },
               ]}
             />
           </Card>
@@ -204,10 +225,7 @@ function Chat({ detail, stage, onSent }: { detail: Detail; stage: Stage | null; 
           <Bubble key={m.id} author={m.author} time={m.created_at} content={m.content} mine={m.role === 'user'} />
         ))}
         {busy && (
-          <Space>
-            <Spin size="small" />
-            <Typography.Text type="secondary">{job?.progress || '等待执行'}</Typography.Text>
-          </Space>
+          <LiveActivity job={job} events={detail.events ?? []} />
         )}
         <div ref={end} />
       </Flex>

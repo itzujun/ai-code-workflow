@@ -57,6 +57,9 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 	switch {
 	case !started && !dirty:
 		// 先确认原有代码能通过检查，避免让 AI 修复与需求无关的旧问题。
+		if err := c.store.SetPhase(ctx, job.Id, phasePrecheck, 0); err != nil {
+			return err
+		}
 		if failure, err = c.runChecks(ctx, 0, true); err != nil {
 			return err
 		}
@@ -65,6 +68,9 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 		}
 	case !dirty && !pendingMessage(msgs):
 		// 重试时先检查：上次可能是环境或命令配置的问题，不一定要改代码。
+		if err := c.store.SetPhase(ctx, job.Id, phasePrecheck, 0); err != nil {
+			return err
+		}
 		if failure, err = c.check(ctx, 0); err != nil {
 			return err
 		}
@@ -75,10 +81,16 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 		if err := c.store.EnterStatus(ctx, job, store.StatusCoding); err != nil {
 			return err
 		}
+		if err := c.store.SetPhase(ctx, job.Id, phaseWrite, round); err != nil {
+			return err
+		}
 		if round > 0 {
 			progress(fmt.Sprintf("开始第 %d 轮自动修复", round))
 		}
 		if reply, err = c.write(ctx, msgs, failure); err != nil {
+			return err
+		}
+		if err := c.store.SetPhase(ctx, job.Id, phaseCommit, round); err != nil {
 			return err
 		}
 		if failure, err = c.commit(ctx, round); err != nil {
@@ -88,6 +100,9 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 			return errors.New("AI 没有修改任何代码。请在对话中说明要怎么做，再让它继续")
 		}
 		if failure == "" {
+			if err := c.store.SetPhase(ctx, job.Id, phaseCheck, round); err != nil {
+				return err
+			}
 			if failure, err = c.check(ctx, round); err != nil {
 				return err
 			}

@@ -27,7 +27,7 @@ func TestRunParsesEventsAndIsolatesEnv(t *testing.T) {
 	c := fake(t, `[ -z "$ANTHROPIC_API_KEY$DATABASE_URL" ] && [ "$ANTHROPIC_AUTH_TOKEN" = key ] || exit 9
 [ "$(cat)" = hello ] || exit 8
 echo 'not json'
-echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"`+dir+`/a.go"}}]}}'
+echo '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"x"},{"type":"text","text":"先看入口，\\n再修改"},{"type":"tool_use","name":"Read","input":{"file_path":"`+dir+`/a.go"}}]}}'
 echo '{"type":"result","is_error":false,"result":"","structured_output":{"reply":"ok"}}'
 `)
 	var progress []string
@@ -35,7 +35,7 @@ echo '{"type":"result","is_error":false,"result":"","structured_output":{"reply"
 	if err != nil || string(out) != `{"reply":"ok"}` {
 		t.Fatalf("%s, %v", out, err)
 	}
-	if len(progress) != 1 || progress[0] != "正在阅读 a.go" {
+	if !slices.Equal(progress, []string{"说明：先看入口， 再修改", "正在阅读 a.go"}) {
 		t.Fatalf("progress %v", progress)
 	}
 }

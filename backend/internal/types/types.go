@@ -83,16 +83,43 @@ type Document struct {
 }
 
 type Job struct {
-	Type     string `json:"type"`
-	Status   string `json:"status"`
-	Error    string `json:"error"`
-	Progress string `json:"progress"`
+	Type           string   `json:"type"`
+	Status         string   `json:"status"`
+	Error          string   `json:"error"`
+	Progress       string   `json:"progress"`
+	Phases         []string `json:"phases"` // 依次经过的阶段：prepare、precheck、write、commit、check
+	Round          int64    `json:"round"`  // 自动修复轮次
+	StartedAt      string   `json:"started_at"`
+	PhaseStartedAt string   `json:"phase_started_at"`
 }
 
 type JobEvent struct {
 	Id        int64  `json:"id"`
 	Content   string `json:"content"`
 	CreatedAt string `json:"created_at"`
+}
+
+type JobEventsReq struct {
+	Id    int64 `path:"id"`
+	JobId int64 `path:"job_id"`
+}
+
+type JobEventsResp struct {
+	Items []JobEvent `json:"items"` // 按时间顺序
+}
+
+type JobRun struct {
+	Id         int64  `json:"id"`
+	Type       string `json:"type"`
+	Status     string `json:"status"`
+	Error      string `json:"error"`
+	StartedAt  string `json:"started_at"`
+	FinishedAt string `json:"finished_at"`
+	EventCount int64  `json:"event_count"`
+}
+
+type JobRunsResp struct {
+	Items []JobRun `json:"items"` // 新的在前
 }
 
 type KnowledgeDoc struct {

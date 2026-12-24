@@ -190,6 +190,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: requirement.SaveDocumentHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodGet,
+					Path:    "/requirements/:id/jobs",
+					Handler: requirement.ListJobsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/requirements/:id/jobs/:job_id/events",
+					Handler: requirement.GetJobEventsHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodPost,
 					Path:    "/requirements/:id/messages",
 					Handler: requirement.SendMessageHandler(serverCtx),

@@ -79,6 +79,27 @@ export interface StatusEvent {
   created_at: string;
 }
 
+export interface Job {
+  type: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed';
+  error: string;
+  progress: string;
+  phases?: string[]; // 依次经过的阶段，最后一个是当前阶段
+  round: number; // 自动修复轮次
+  started_at: string;
+  phase_started_at: string;
+}
+
+export interface JobRun {
+  id: number;
+  type: string;
+  status: Job['status'];
+  error: string;
+  started_at: string;
+  finished_at: string;
+  event_count: number;
+}
+
 export interface JobEvent {
   id: number;
   content: string;
@@ -100,7 +121,7 @@ export interface Detail {
   usage: Usage[];
   check_runs: CheckRun[];
   events: JobEvent[];
-  job: { type: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; error: string; progress: string } | null;
+  job: Job | null;
 }
 
 export interface NewRequirement {
@@ -146,3 +167,6 @@ export const act = (id: number, action: 'reopen' | 'retry' | 'cancel') => reques
 export const getDiff = (id: number) => request<Diff>('GET', path(id, '/diff'));
 export const markCase = (id: number, code: string, result: CaseResult, note = '') =>
   request<null>('POST', path(id, `/test-cases/${code}/runs`), { result, note });
+export const listJobs = async (id: number) => (await request<{ items: JobRun[] }>('GET', path(id, '/jobs'))).items;
+export const getJobEvents = async (id: number, jobId: number) =>
+  (await request<{ items: JobEvent[] }>('GET', path(id, `/jobs/${jobId}/events`))).items;

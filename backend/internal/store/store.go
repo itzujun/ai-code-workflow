@@ -3,6 +3,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -55,17 +56,21 @@ const repoCols = `id, git_url, canonical_url, kind, default_branch, current_bran
 	clone_error, format_cmd, build_cmd, lint_cmd, test_cmd, scan_cmd, risk_rules, commit_docs, created_at, updated_at`
 
 type Job struct {
-	Id            int64  `db:"id"`
-	RepoId        int64  `db:"repo_id"`        // 仅克隆任务
-	RequirementId int64  `db:"requirement_id"` // 仅需求任务
-	Type          string `db:"type"`
-	Status        string `db:"status"`
-	Error         string `db:"error"`
-	Progress      string `db:"progress"`
+	Id             int64        `db:"id"`
+	RepoId         int64        `db:"repo_id"`        // 仅克隆任务
+	RequirementId  int64        `db:"requirement_id"` // 仅需求任务
+	Type           string       `db:"type"`
+	Status         string       `db:"status"`
+	Error          string       `db:"error"`
+	Progress       string       `db:"progress"`
+	Phases         string       `db:"phases"` // 依次经过的阶段，逗号分隔
+	Round          int64        `db:"round"`
+	StartedAt      sql.NullTime `db:"started_at"`
+	PhaseStartedAt sql.NullTime `db:"phase_started_at"`
 }
 
 const jobCols = `id, COALESCE(repo_id, 0) AS repo_id, COALESCE(requirement_id, 0) AS requirement_id,
-	type, status, error, progress`
+	type, status, error, progress, phases, round, started_at, phase_started_at`
 
 type NewRepo struct {
 	GitUrl, CanonicalUrl, Kind, LocalPath string

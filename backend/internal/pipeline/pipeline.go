@@ -20,6 +20,15 @@ import (
 // 结果不合格时，带着原因最多重试 2 次。
 const maxAttempts = 3
 
+// 任务的阶段，前端据此显示进度。
+const (
+	phasePrepare  = "prepare"  // 准备代码
+	phasePrecheck = "precheck" // 修改前检查现有代码
+	phaseWrite    = "write"    // AI 编写文档或代码
+	phaseCommit   = "commit"   // 整理并提交
+	phaseCheck    = "check"    // 编译、测试等检查
+)
+
 type Pipeline struct {
 	store  *store.Store
 	runner agent.Runner
@@ -44,6 +53,9 @@ type output struct {
 
 // Run 执行一个需求任务。
 func (p *Pipeline) Run(ctx context.Context, job *store.Job, progress func(string)) error {
+	if err := p.store.SetPhase(ctx, job.Id, phasePrepare, 0); err != nil {
+		return err
+	}
 	switch job.Type {
 	case store.JobGeneratePRD, store.JobGenerateTD:
 		return p.generate(ctx, job, progress)
@@ -145,6 +157,9 @@ func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(s
 	}
 	prompt := buildPrompt(req, docType, prd, current, cases, msgs, kb)
 
+	if err := p.store.SetPhase(ctx, job.Id, phaseWrite, 0); err != nil {
+		return err
+	}
 	var invalid error
 	for range maxAttempts {
 		in.Prompt = prompt
