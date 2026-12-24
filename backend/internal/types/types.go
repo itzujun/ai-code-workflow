@@ -4,8 +4,9 @@
 package types
 
 type ApproveMergeReq struct {
-	Id        int64  `path:"id"`
-	CommitSha string `json:"commit_sha"`
+	Id           int64  `path:"id"`
+	CommitSha    string `json:"commit_sha"`
+	TargetBranch string `json:"target_branch"` // 用户看到的目标分支，与当前不一致时拒绝
 }
 
 type ApproveReq struct {
@@ -14,9 +15,10 @@ type ApproveReq struct {
 }
 
 type ApproveReviewReq struct {
-	Id         int64  `path:"id"`
-	CommitSha  string `json:"commit_sha"`
-	AcceptRisk bool   `json:"accept_risk"` // 高风险或有严重问题时必须为 true
+	Id           int64  `path:"id"`
+	CommitSha    string `json:"commit_sha"`
+	AcceptRisk   bool   `json:"accept_risk"` // 高风险或有严重问题时必须为 true
+	TargetBranch string `json:"target_branch"`
 }
 
 type AuthStatusResp struct {
@@ -229,24 +231,25 @@ type RepoIdReq struct {
 }
 
 type Requirement struct {
-	Id          int64  `json:"id"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	TaskType    string `json:"task_type"`
-	RiskLevel   string `json:"risk_level"`
-	RiskReason  string `json:"risk_reason"`
-	Status      string `json:"status"`
-	RepoId      int64  `json:"repo_id"`
-	Repo        string `json:"repo"`
-	BaseBranch  string `json:"base_branch"`
-	WorkBranch  string `json:"work_branch"`
-	HeadSha     string `json:"head_sha"`
-	PrNumber    int64  `json:"pr_number"`
-	PrUrl       string `json:"pr_url"`
-	MergeSha    string `json:"merge_sha"`
-	CreatedBy   string `json:"created_by"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	Id           int64  `json:"id"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	TaskType     string `json:"task_type"`
+	RiskLevel    string `json:"risk_level"`
+	RiskReason   string `json:"risk_reason"`
+	Status       string `json:"status"`
+	RepoId       int64  `json:"repo_id"`
+	Repo         string `json:"repo"`
+	BaseBranch   string `json:"base_branch"`
+	WorkBranch   string `json:"work_branch"`
+	TargetBranch string `json:"target_branch"` // 合并到的分支，默认是基准分支
+	HeadSha      string `json:"head_sha"`
+	PrNumber     int64  `json:"pr_number"`
+	PrUrl        string `json:"pr_url"`
+	MergeSha     string `json:"merge_sha"`
+	CreatedBy    string `json:"created_by"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 type RequirementDetail struct {
@@ -295,6 +298,11 @@ type SaveKnowledgeReq struct {
 type SendMessageReq struct {
 	Id      int64  `path:"id"`
 	Content string `json:"content"`
+}
+
+type SetTargetReq struct {
+	Id           int64  `path:"id"`
+	TargetBranch string `json:"target_branch"`
 }
 
 type SetupReq struct {

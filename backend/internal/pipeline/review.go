@@ -175,7 +175,7 @@ func (p *Pipeline) pullRequest(ctx context.Context, job *store.Job, progress fun
 	if err != nil {
 		return err
 	}
-	if c.req.Status != store.StatusReviewing {
+	if c.req.Status != store.StatusReviewing && c.req.Status != store.StatusMerging {
 		return store.ErrState
 	}
 	ctx2, cancel := context.WithTimeout(ctx, gitTimeout)
@@ -194,21 +194,29 @@ func (p *Pipeline) pullRequest(ctx context.Context, job *store.Job, progress fun
 	if err != nil {
 		return err
 	}
-	pr, err := p.opts.Forge.FindPR(ctx2, c.req.Repo, c.req.WorkBranch, c.req.BaseBranch)
-	if err != nil {
-		return err
+	// 优先更新本需求已有的 PR，更换目标分支时不另建一个
+	var pr *forge.PR
+	if c.req.PrNumber != 0 {
+		if pr, err = p.opts.Forge.GetPR(ctx2, c.req.Repo, c.req.PrNumber); err != nil {
+			return err
+		}
+	}
+	if pr == nil || pr.State != "OPEN" {
+		if pr, err = p.opts.Forge.FindPR(ctx2, c.req.Repo, c.req.WorkBranch, c.req.TargetBranch); err != nil {
+			return err
+		}
 	}
 	if pr != nil {
 		progress(fmt.Sprintf("正在更新 PR #%d", pr.Number))
-		if err := p.opts.Forge.UpdatePR(ctx2, c.req.Repo, pr.Number, body); err != nil {
+		if err := p.opts.Forge.UpdatePR(ctx2, c.req.Repo, pr.Number, c.req.TargetBranch, body); err != nil {
 			return err
 		}
 	} else {
 		progress("正在创建 PR")
-		if err := p.opts.Forge.CreatePR(ctx2, c.req.Repo, c.req.WorkBranch, c.req.BaseBranch, c.prTitle(), body); err != nil {
+		if err := p.opts.Forge.CreatePR(ctx2, c.req.Repo, c.req.WorkBranch, c.req.TargetBranch, c.prTitle(), body); err != nil {
 			return err
 		}
-		if pr, err = p.opts.Forge.FindPR(ctx2, c.req.Repo, c.req.WorkBranch, c.req.BaseBranch); err != nil {
+		if pr, err = p.opts.Forge.FindPR(ctx2, c.req.Repo, c.req.WorkBranch, c.req.TargetBranch); err != nil {
 			return err
 		}
 		if pr == nil {
@@ -312,19 +320,21 @@ func (p *Pipeline) merge(ctx context.Context, job *store.Job, progress func(stri
 			return errors.New("PR 已被关闭，没有合并。请在 GitHub 上重新打开后重试")
 		case merged:
 			wait = "已提交合并，等待 GitHub 完成"
+		case pr.Base != c.req.TargetBranch:
+			return fmt.Errorf("PR 的目标分支已在 GitHub 上改为 %s，与确认的 %s 不一致，没有合并", pr.Base, c.req.TargetBranch)
 		case pr.HeadSha != c.req.PushedSha:
 			return errors.New("PR 上有新的提交，与审核通过的版本不一致，没有合并")
 		case len(failed) > 0:
 			return fmt.Errorf("CI 没有通过，没有合并：%s", strings.Join(failed, "、"))
 		case pr.Mergeable == "CONFLICTING":
-			return fmt.Errorf("与目标分支 %s 有冲突，没有合并。请先在工作分支中解决冲突", c.req.BaseBranch)
+			return fmt.Errorf("与目标分支 %s 有冲突，没有合并。请先在工作分支中解决冲突", c.req.TargetBranch)
 		case len(pending) > 0:
 			wait = "正在等待 CI：" + strings.Join(pending, "、")
 		case pr.Mergeable != "MERGEABLE":
 			wait = "正在等待 GitHub 检查是否有冲突"
 		}
 		if wait == "" {
-			progress("正在合并到 " + c.req.BaseBranch)
+			progress("正在合并到 " + c.req.TargetBranch)
 			if err := p.opts.Forge.Merge(ctx, repo, number, c.req.PushedSha, c.prTitle()); err != nil {
 				return err
 			}

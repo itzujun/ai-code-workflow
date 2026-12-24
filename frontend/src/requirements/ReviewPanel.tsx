@@ -1,7 +1,8 @@
-import { useMutation } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, Empty, Flex, Popconfirm, Tag, Typography } from 'antd';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Alert, Button, Checkbox, Empty, Flex, Popconfirm, Select, Tag, Typography } from 'antd';
 import { useState } from 'react';
-import { act, approveMerge, approveReview, sendMessage, type Detail, type Finding } from './api';
+import { listBranches } from '../repos/api';
+import { act, approveMerge, approveReview, sendMessage, setTarget, type Detail, type Finding, type Requirement } from './api';
 
 const severities: Record<Finding['severity'], { label: string; color: string }> = {
   blocker: { label: '严重', color: 'error' },
@@ -17,6 +18,38 @@ export function fixMessage(items: Finding[]): string {
   return `请修改复审发现的以下问题：\n\n${list.join('\n\n')}`;
 }
 
+/** 选择从哪个分支合并到哪个分支。来源固定为评审过的工作分支，避免合并没有评审的代码。 */
+function MergeBranches({ r, value, onChange }: { r: Requirement; value: string; onChange: (v: string) => void }) {
+  const branches = useQuery({ queryKey: ['branches', r.repo_id], queryFn: () => listBranches(r.repo_id), retry: false });
+  const outdated = r.target_branch === undefined;
+  return (
+    <Flex vertical gap={4}>
+      <Flex gap={8} align="center" wrap>
+        <span>从</span>
+        <Tag style={{ margin: 0 }}>{r.work_branch}</Tag>
+        <span>合并到</span>
+        <Select
+          aria-label="合并到哪个分支"
+          showSearch
+          style={{ minWidth: 200 }}
+          value={value}
+          onChange={onChange}
+          disabled={outdated}
+          loading={branches.isFetching}
+          options={(branches.data?.items ?? [value]).filter((b) => b !== r.work_branch).map((b) => ({ value: b, label: b }))}
+        />
+      </Flex>
+      {outdated && <Typography.Text type="warning">重启后端后才能选择目标分支</Typography.Text>}
+      {branches.error && <Typography.Text type="danger">{branches.error.message}</Typography.Text>}
+      {value !== r.base_branch && (
+        <Typography.Text type="warning">
+          代码是基于 {r.base_branch} 开发的。合并到 {value} 时，{r.base_branch} 上还没有进入 {value} 的提交也会一起合并。
+        </Typography.Text>
+      )}
+    </Flex>
+  );
+}
+
 interface Props {
   detail: Detail;
   onChanged: () => Promise<unknown>;
@@ -26,6 +59,9 @@ interface Props {
 export function ReviewActions({ detail, onChanged }: Props) {
   const { requirement: r, review, test_cases } = detail;
   const [accepted, setAccepted] = useState(false);
+  const currentTarget = r.target_branch ?? r.base_branch;
+  const [picked, setPicked] = useState<string | null>(null);
+  const target = picked ?? currentTarget;
   const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSettled: onChanged });
   const error = run.error && <Alert type="error" showIcon title={run.error.message} />;
 
@@ -34,7 +70,7 @@ export function ReviewActions({ detail, onChanged }: Props) {
       <Alert
         type="success"
         showIcon
-        title={`已合并到 ${r.base_branch}，需求完成`}
+        title={`已合并到 ${currentTarget}，需求完成`}
         description={<PrLink detail={detail} />}
       />
     );
@@ -49,21 +85,27 @@ export function ReviewActions({ detail, onChanged }: Props) {
           description={
             <>
               <PrLink detail={detail} />
+              <MergeBranches r={r} value={target} onChange={setPicked} />
               <div>合并前会检查 CI 和冲突，不通过就不会合并。需要修改时在对话中说明，会更新同一个 PR。</div>
             </>
           }
-          action={
+          action={target !== currentTarget ? (
+            <Button type="primary" loading={run.isPending} onClick={() => run.mutate(() => setTarget(r.id, target))}>
+              把 PR 改为合并到 {target}
+            </Button>
+          ) : (
             <Popconfirm
-              title={`合并到 ${r.base_branch}？`}
+              title={`从 ${r.work_branch} 合并到 ${target}？`}
               description="合并后不能在平台中撤销。"
               okText="合并"
               cancelText="返回"
-              onConfirm={() => run.mutate(() => approveMerge(r.id, r.head_sha))}
+              onConfirm={() => run.mutate(() => approveMerge(r.id, r.head_sha, target))}
             >
               <Button type="primary" loading={run.isPending}>
-                合并到 {r.base_branch}
+                合并到 {target}
               </Button>
             </Popconfirm>
+          )
           }
         />
         {error}
@@ -109,6 +151,7 @@ export function ReviewActions({ detail, onChanged }: Props) {
             <span>
               {pending.length > 0 ? `⬜ 还有 ${pending.length} 个用例需要在“自测用例”中验证：${pending.map((c) => c.code).join('、')}` : '✅ 自测用例已全部验证'}
             </span>
+            <MergeBranches r={r} value={target} onChange={setPicked} />
             {risky && (
               <Checkbox checked={accepted} onChange={(e) => setAccepted(e.target.checked)}>
                 我已查看代码改动，了解风险{r.risk_reason && `（${r.risk_reason}）`}
@@ -121,7 +164,7 @@ export function ReviewActions({ detail, onChanged }: Props) {
             type="primary"
             disabled={pending.length > 0 || (risky && !accepted)}
             loading={run.isPending}
-            onClick={() => run.mutate(() => approveReview(r.id, r.head_sha, accepted))}
+            onClick={() => run.mutate(() => approveReview(r.id, r.head_sha, accepted, target))}
           >
             评审通过，提交 PR
           </Button>
@@ -135,7 +178,7 @@ export function ReviewActions({ detail, onChanged }: Props) {
 function PrLink({ detail: { requirement: r } }: { detail: Detail }) {
   return (
     <a href={r.pr_url} target="_blank" rel="noreferrer">
-      查看 PR #{r.pr_number}：{r.work_branch} → {r.base_branch}
+      查看 PR #{r.pr_number}：{r.work_branch} → {r.target_branch ?? r.base_branch}
     </a>
   );
 }

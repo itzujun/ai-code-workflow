@@ -26,6 +26,7 @@ type PR struct {
 	URL       string
 	State     string // OPEN、CLOSED 或 MERGED
 	HeadSha   string
+	Base      string // 目标分支
 	Mergeable string // MERGEABLE、CONFLICTING 或 UNKNOWN
 	MergeSha  string
 	Checks    []Check
@@ -36,7 +37,7 @@ type Forge interface {
 	// FindPR 返回从 head 到 base 的未关闭的 PR，没有时返回 nil。
 	FindPR(ctx context.Context, repo, head, base string) (*PR, error)
 	CreatePR(ctx context.Context, repo, head, base, title, body string) error
-	UpdatePR(ctx context.Context, repo string, number int64, body string) error
+	UpdatePR(ctx context.Context, repo string, number int64, base, body string) error
 	GetPR(ctx context.Context, repo string, number int64) (*PR, error)
 	// Merge 以 squash 方式合并，仅当 PR 的最新提交是 sha 时执行。
 	Merge(ctx context.Context, repo string, number int64, sha, title string) error
@@ -44,13 +45,14 @@ type Forge interface {
 
 type GitHub struct{ Bin string }
 
-const fields = "number,url,state,headRefOid,mergeable,mergeCommit,statusCheckRollup"
+const fields = "number,url,state,headRefOid,baseRefName,mergeable,mergeCommit,statusCheckRollup"
 
 type ghPR struct {
 	Number      int64  `json:"number"`
 	URL         string `json:"url"`
 	State       string `json:"state"`
 	HeadRefOid  string `json:"headRefOid"`
+	BaseRefName string `json:"baseRefName"`
 	Mergeable   string `json:"mergeable"`
 	MergeCommit *struct {
 		Oid string `json:"oid"`
@@ -66,7 +68,7 @@ type ghPR struct {
 }
 
 func (p ghPR) convert() *PR {
-	pr := &PR{Number: p.Number, URL: p.URL, State: p.State, HeadSha: p.HeadRefOid, Mergeable: p.Mergeable}
+	pr := &PR{Number: p.Number, URL: p.URL, State: p.State, HeadSha: p.HeadRefOid, Base: p.BaseRefName, Mergeable: p.Mergeable}
 	if p.MergeCommit != nil {
 		pr.MergeSha = p.MergeCommit.Oid
 	}
@@ -110,9 +112,9 @@ func (g GitHub) CreatePR(ctx context.Context, repo, head, base, title, body stri
 	return err
 }
 
-func (g GitHub) UpdatePR(ctx context.Context, repo string, number int64, body string) error {
+func (g GitHub) UpdatePR(ctx context.Context, repo string, number int64, base, body string) error {
 	path := fmt.Sprintf("repos/%s/pulls/%d", strings.TrimPrefix(repo, "github.com/"), number)
-	_, err := g.run(ctx, body, "api", "-X", "PATCH", path, "-F", "body=@-", "--silent")
+	_, err := g.run(ctx, body, "api", "-X", "PATCH", path, "-f", "base="+base, "-F", "body=@-", "--silent")
 	return err
 }
 

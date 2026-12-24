@@ -63,7 +63,7 @@ func (s *Store) FinishReview(ctx context.Context, job *Job, commit, summary stri
 
 // ApproveReview 记录人工审核通过，并开始提交 PR。commit 是用户看到的代码版本。
 // 有严重问题或高风险时，用户必须明确接受风险。
-func (s *Store) ApproveReview(ctx context.Context, reqID, userID int64, commit string, acceptRisk bool) error {
+func (s *Store) ApproveReview(ctx context.Context, reqID, userID int64, commit, target string, acceptRisk bool) error {
 	return s.idle(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
 		if r.Status != StatusReviewing {
 			return ErrState
@@ -103,24 +103,51 @@ func (s *Store) ApproveReview(ctx context.Context, reqID, userID int64, commit s
 		if err := approveCommit(ctx, tx, reqID, userID, "review", commit); err != nil {
 			return err
 		}
+		if err := setTarget(ctx, tx, reqID, target); err != nil {
+			return err
+		}
 		return enqueue(ctx, tx, reqID, JobPR)
 	})
 }
 
 // ApproveMerge 记录同意合并，并开始合并。
-func (s *Store) ApproveMerge(ctx context.Context, reqID, userID int64, commit string) error {
+func (s *Store) ApproveMerge(ctx context.Context, reqID, userID int64, commit, target string) error {
 	return s.idle(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
 		if r.Status != StatusMerging {
 			return ErrState
 		}
-		if commit == "" || commit != r.HeadSha || commit != r.PushedSha {
+		if commit == "" || commit != r.HeadSha || commit != r.PushedSha || target != r.TargetBranch {
 			return ErrStale
+		}
+		// 更换目标分支没有成功时，PR 仍指向原来的分支
+		if job, err := latestJob(ctx, tx, reqID); err != nil {
+			return err
+		} else if job != nil && job.Type == JobPR && job.Status == "failed" {
+			return ErrState
 		}
 		if err := approveCommit(ctx, tx, reqID, userID, "merge", commit); err != nil {
 			return err
 		}
 		return enqueue(ctx, tx, reqID, JobMerge)
 	})
+}
+
+// SetTarget 更换已提交的 PR 的目标分支。
+func (s *Store) SetTarget(ctx context.Context, reqID int64, target string) error {
+	return s.idle(ctx, reqID, func(ctx context.Context, tx sqlx.Session, r *Requirement) error {
+		if r.Status != StatusMerging {
+			return ErrState
+		}
+		if err := setTarget(ctx, tx, reqID, target); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, reqID, JobPR)
+	})
+}
+
+func setTarget(ctx context.Context, tx sqlx.Session, reqID int64, target string) error {
+	_, err := tx.ExecCtx(ctx, `UPDATE requirement_repos SET target_branch = $2 WHERE requirement_id = $1 AND is_target`, reqID, target)
+	return err
 }
 
 func approveCommit(ctx context.Context, tx sqlx.Session, reqID, userID int64, gate, commit string) error {

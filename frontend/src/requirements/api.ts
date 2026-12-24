@@ -21,6 +21,8 @@ export interface Requirement {
   repo: string;
   base_branch: string;
   work_branch: string;
+  /** 合并到的分支；旧版本后端不返回 */
+  target_branch?: string;
   head_sha: string;
   pr_number: number;
   pr_url: string;
@@ -197,6 +199,9 @@ export const markCase = (id: number, code: string, result: CaseResult, note = ''
 export const listJobs = async (id: number) => (await request<{ items: JobRun[] }>('GET', path(id, '/jobs'))).items;
 export const getJobEvents = async (id: number, jobId: number) =>
   (await request<{ items: JobEvent[] }>('GET', path(id, `/jobs/${jobId}/events`))).items;
-export const approveReview = (id: number, commit_sha: string, accept_risk: boolean) =>
-  request<null>('POST', path(id, '/review-approval'), { commit_sha, accept_risk });
-export const approveMerge = (id: number, commit_sha: string) => request<null>('POST', path(id, '/merge'), { commit_sha });
+export const approveReview = (id: number, commit_sha: string, accept_risk: boolean, target_branch: string) =>
+  request<null>('POST', path(id, '/review-approval'), { commit_sha, accept_risk, target_branch });
+export const approveMerge = (id: number, commit_sha: string, target_branch: string) =>
+  request<null>('POST', path(id, '/merge'), { commit_sha, target_branch });
+/** 更换已提交的 PR 的目标分支。 */
+export const setTarget = (id: number, target_branch: string) => request<null>('PUT', path(id, '/target'), { target_branch });

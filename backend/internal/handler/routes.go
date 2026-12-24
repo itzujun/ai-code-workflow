@@ -225,6 +225,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: requirement.ApproveReviewHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodPut,
+					Path:    "/requirements/:id/target",
+					Handler: requirement.SetTargetHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodPost,
 					Path:    "/requirements/:id/test-cases/:code/runs",
 					Handler: requirement.MarkCaseHandler(serverCtx),

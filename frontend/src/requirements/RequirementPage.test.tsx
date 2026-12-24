@@ -13,7 +13,7 @@ const doc: Doc = {
 const base: Detail = {
   requirement: {
     id: 1, title: '截止日期', description: '支持截止日期', task_type: 'feature', risk_level: 'L2', risk_reason: '', status: 'clarifying',
-    repo_id: 3, repo: 'a/b', base_branch: 'main', work_branch: 'ai/req-1', head_sha: '', pr_number: 0, pr_url: '', merge_sha: '', created_by: '甲', created_at: '', updated_at: '',
+    repo_id: 3, repo: 'a/b', base_branch: 'main', work_branch: 'ai/req-1', target_branch: 'main', head_sha: '', pr_number: 0, pr_url: '', merge_sha: '', created_by: '甲', created_at: '', updated_at: '',
   },
   messages: [{ id: 1, stage: 'prd', role: 'assistant', author: 'AI', content: '已生成初稿', created_at: '' }],
   documents: [doc, { ...doc, id: 4, version: 1, content: '旧内容' }],
@@ -245,7 +245,7 @@ test('确认风险后提交 PR，绑定看到的代码版本', async () => {
   await userEvent.click(screen.getByRole('checkbox', { name: /了解风险/ }));
   await userEvent.click(submit);
   await waitFor(() =>
-    expect(posted).toEqual([['/api/requirements/1/review-approval', { commit_sha: 'abcdef1234567890', accept_risk: true }]]),
+    expect(posted).toEqual([['/api/requirements/1/review-approval', { commit_sha: 'abcdef1234567890', accept_risk: true, target_branch: 'main' }]]),
   );
 });
 
@@ -279,4 +279,30 @@ test('已通过的用例明确显示结果，不能重复点击', async () => {
   await userEvent.click(await screen.findByRole('tab', { name: /自测用例/ }));
   expect(await screen.findByRole('button', { name: '已通过' })).toBeDisabled();
   expect(screen.getByText('自测用例已全部验证，请用页面上方的按钮继续下一步。')).toBeInTheDocument();
+});
+
+const withBranches = (d: Detail) => (url: string) =>
+  url.endsWith('/branches') ? { current: 'main', default: 'main', items: ['main', 'release', 'ai/req-1'] } : url.endsWith('/diff') ? diff : d;
+
+async function pickTarget(name: string) {
+  await userEvent.click(await screen.findByRole('combobox', { name: '合并到哪个分支' }));
+  await userEvent.click(await screen.findByTitle(name));
+}
+
+test('提交 PR 时可以选择合并到哪个分支', async () => {
+  show(<RequirementPage id={1} />, withBranches(reviewed));
+  await pickTarget('release');
+  expect(screen.queryByTitle('ai/req-1')).toBeNull();
+  expect(screen.getByText(/main 上还没有进入 release 的提交也会一起合并/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('checkbox', { name: /了解风险/ }));
+  await userEvent.click(screen.getByRole('button', { name: '评审通过，提交 PR' }));
+  await waitFor(() => expect(posted[0]![1]).toMatchObject({ target_branch: 'release' }));
+});
+
+test('PR 提交后更换目标分支，要先更新 PR 才能合并', async () => {
+  show(<RequirementPage id={1} />, withBranches({ ...reviewed, requirement: { ...reviewed.requirement, status: 'merging', pr_number: 7, pr_url: 'x' } }));
+  await pickTarget('release');
+  expect(screen.queryByRole('button', { name: /^合并到/ })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: '把 PR 改为合并到 release' }));
+  await waitFor(() => expect(posted).toEqual([['/api/requirements/1/target', { target_branch: 'release' }]]));
 });

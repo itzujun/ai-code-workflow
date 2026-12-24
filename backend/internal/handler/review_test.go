@@ -53,14 +53,14 @@ func (f *fakeForge) CreatePR(_ context.Context, repo, head, base, _, body string
 	}
 	f.created++
 	f.branch, f.body = head, body
-	f.pr = &forge.PR{Number: 7, URL: "https://" + repo + "/pull/7", State: "OPEN", Mergeable: "MERGEABLE"}
+	f.pr = &forge.PR{Number: 7, URL: "https://" + repo + "/pull/7", State: "OPEN", Base: base, Mergeable: "MERGEABLE"}
 	return nil
 }
 
-func (f *fakeForge) UpdatePR(_ context.Context, _ string, _ int64, body string) error {
+func (f *fakeForge) UpdatePR(_ context.Context, _ string, _ int64, base, body string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.body = body
+	f.pr.Base, f.body = base, body
 	return nil
 }
 
@@ -98,7 +98,7 @@ func reviewed(t *testing.T, repo store.RepoSettings) (*client, *fakeRunner, type
 }
 
 func commitBody(sha string, accept bool) string {
-	return body(map[string]any{"commit_sha": sha, "accept_risk": accept})
+	return body(map[string]any{"commit_sha": sha, "accept_risk": accept, "target_branch": "main"})
 }
 
 const approveURL, mergeURL = "/api/requirements/1/review-approval", "/api/requirements/1/merge"
@@ -106,6 +106,9 @@ const approveURL, mergeURL = "/api/requirements/1/review-approval", "/api/requir
 func TestReviewToMerge(t *testing.T) {
 	api, f, d := reviewed(t, store.RepoSettings{})
 	sha := d.Requirement.HeadSha
+	if out, err := exec.Command("git", "-C", f.forge.src, "branch", "release", "main").CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
 	api.want(409, "POST", mergeURL, commitBody(sha, false))
 	api.want(409, "POST", approveURL, commitBody(sha, false)) // 手工用例还没有验证
 	api.want(200, "POST", "/api/requirements/1/test-cases/TC-2/runs", `{"result":"passed"}`)
@@ -144,9 +147,20 @@ func TestReviewToMerge(t *testing.T) {
 		t.Fatalf("PR was not reused: %s, created %d", d.Requirement.Status, f.forge.created)
 	}
 
+	// 可以更换目标分支，更新同一个 PR；必须是远程已有的其他分支
+	for target, code := range map[string]int{"nope": 400, d.Requirement.WorkBranch: 400, "release": 200} {
+		api.want(code, "PUT", "/api/requirements/1/target", body(map[string]any{"target_branch": target}))
+	}
+	d = api.waitJob("succeeded")
+	if d.Requirement.TargetBranch != "release" || d.Requirement.BaseBranch != "main" || f.forge.pr.Base != "release" || f.forge.created != 1 {
+		t.Fatalf("target was not changed %+v %+v", d.Requirement, f.forge.pr)
+	}
+	api.want(409, "POST", mergeURL, commitBody(sha, false)) // 用户看到的仍是 main
+	mergeBody := strings.Replace(commitBody(sha, false), `"main"`, `"release"`, 1)
+
 	// CI 失败时不合并；重试时等待 CI 完成后合并
 	f.forge.set(func() { f.forge.checks = [][]forge.Check{{{Name: "ci", State: "failed"}}} })
-	api.want(200, "POST", mergeURL, commitBody(sha, false))
+	api.want(200, "POST", mergeURL, mergeBody)
 	if d = api.waitJob("failed"); !strings.Contains(d.Job.Error, "CI 没有通过") || f.forge.mergedSha != "" {
 		t.Fatalf("%q", d.Job.Error)
 	}

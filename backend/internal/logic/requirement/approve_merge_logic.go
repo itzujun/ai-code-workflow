@@ -25,7 +25,7 @@ func NewApproveMergeLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Appr
 }
 
 func (l *ApproveMergeLogic) ApproveMerge(req *types.ApproveMergeReq) error {
-	if err := l.svcCtx.Store.ApproveMerge(l.ctx, req.Id, auth.User(l.ctx).Id, req.CommitSha); err != nil {
+	if err := l.svcCtx.Store.ApproveMerge(l.ctx, req.Id, auth.User(l.ctx).Id, req.CommitSha, req.TargetBranch); err != nil {
 		return mapError(err)
 	}
 	l.svcCtx.Worker.Notify()

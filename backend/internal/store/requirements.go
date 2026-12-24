@@ -37,29 +37,30 @@ var (
 )
 
 type Requirement struct {
-	Id          int64     `db:"id"`
-	Title       string    `db:"title"`
-	Description string    `db:"description"`
-	TaskType    string    `db:"task_type"`
-	RiskLevel   string    `db:"risk_level"`
-	RiskReason  string    `db:"risk_reason"`
-	Status      string    `db:"status"`
-	RepoId      int64     `db:"repo_id"`
-	Repo        string    `db:"canonical_url"`
-	RepoPath    string    `db:"local_path"`
-	TestCmd     string    `db:"test_cmd"`
-	ScanCmd     string    `db:"scan_cmd"`
-	BaseBranch  string    `db:"base_branch"`
-	WorkBranch  string    `db:"branch"`
-	BaseSha     string    `db:"base_sha"`
-	HeadSha     string    `db:"head_sha"`
-	PushedSha   string    `db:"pushed_sha"`
-	PrNumber    int64     `db:"pr_number"`
-	PrUrl       string    `db:"pr_url"`
-	MergeSha    string    `db:"merge_sha"`
-	CreatedBy   string    `db:"display_name"`
-	CreatedAt   time.Time `db:"created_at"`
-	UpdatedAt   time.Time `db:"updated_at"`
+	Id           int64     `db:"id"`
+	Title        string    `db:"title"`
+	Description  string    `db:"description"`
+	TaskType     string    `db:"task_type"`
+	RiskLevel    string    `db:"risk_level"`
+	RiskReason   string    `db:"risk_reason"`
+	Status       string    `db:"status"`
+	RepoId       int64     `db:"repo_id"`
+	Repo         string    `db:"canonical_url"`
+	RepoPath     string    `db:"local_path"`
+	TestCmd      string    `db:"test_cmd"`
+	ScanCmd      string    `db:"scan_cmd"`
+	BaseBranch   string    `db:"base_branch"`
+	WorkBranch   string    `db:"branch"`
+	TargetBranch string    `db:"target_branch"` // 合并到的分支，默认是基准分支
+	BaseSha      string    `db:"base_sha"`
+	HeadSha      string    `db:"head_sha"`
+	PushedSha    string    `db:"pushed_sha"`
+	PrNumber     int64     `db:"pr_number"`
+	PrUrl        string    `db:"pr_url"`
+	MergeSha     string    `db:"merge_sha"`
+	CreatedBy    string    `db:"display_name"`
+	CreatedAt    time.Time `db:"created_at"`
+	UpdatedAt    time.Time `db:"updated_at"`
 }
 
 // Stage 返回当前阶段：prd、td 或 code；终态返回空字符串。
@@ -76,7 +77,8 @@ func (r *Requirement) Stage() string {
 }
 
 const reqSelect = `SELECT r.id, r.title, r.description, r.task_type, r.risk_level, r.risk_reason, r.status, rr.repo_id,
-	p.canonical_url, p.local_path, p.test_cmd, p.scan_cmd, rr.base_branch, rr.branch, rr.base_sha, rr.head_sha, rr.pushed_sha, rr.pr_number, rr.pr_url, rr.merge_sha, u.display_name, r.created_at, r.updated_at
+	p.canonical_url, p.local_path, p.test_cmd, p.scan_cmd, rr.base_branch, rr.branch,
+	COALESCE(NULLIF(rr.target_branch, ''), rr.base_branch) AS target_branch, rr.base_sha, rr.head_sha, rr.pushed_sha, rr.pr_number, rr.pr_url, rr.merge_sha, u.display_name, r.created_at, r.updated_at
 	FROM requirements r
 	JOIN requirement_repos rr ON rr.requirement_id = r.id AND rr.is_target
 	JOIN repos p ON p.id = rr.repo_id
@@ -346,6 +348,9 @@ func (s *Store) RetryJob(ctx context.Context, reqID int64) error {
 			}
 		case StatusMerging:
 			want = JobMerge
+			if job != nil && job.Type == JobPR {
+				want = JobPR // 更换目标分支没有成功
+			}
 		}
 		notStarted := r.Status == StatusCoding && (job == nil || job.Type != JobCode)
 		if !notStarted && (job == nil || job.Status != "failed" || job.Type != want) {

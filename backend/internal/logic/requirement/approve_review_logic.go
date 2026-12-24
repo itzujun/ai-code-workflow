@@ -25,7 +25,10 @@ func NewApproveReviewLogic(ctx context.Context, svcCtx *svc.ServiceContext) *App
 }
 
 func (l *ApproveReviewLogic) ApproveReview(req *types.ApproveReviewReq) error {
-	if err := l.svcCtx.Store.ApproveReview(l.ctx, req.Id, auth.User(l.ctx).Id, req.CommitSha, req.AcceptRisk); err != nil {
+	if err := checkTarget(l.ctx, l.svcCtx.Store, req.Id, req.TargetBranch); err != nil {
+		return err
+	}
+	if err := l.svcCtx.Store.ApproveReview(l.ctx, req.Id, auth.User(l.ctx).Id, req.CommitSha, req.TargetBranch, req.AcceptRisk); err != nil {
 		return mapError(err)
 	}
 	l.svcCtx.Worker.Notify()
