@@ -10,14 +10,41 @@ const results: Record<CaseResult, { label: string; color: string }> = {
   '': { label: '待验证', color: 'warning' },
 };
 
+/** 用例的当前状态。自动用例由平台执行，不需要用户验证。 */
+export function caseState(c: TestCase, checking = false): { label: string; color: string } {
+  if (c.result || c.kind === 'manual') return results[c.result ?? ''];
+  return checking ? { label: '执行中', color: 'processing' } : { label: '待执行', color: 'default' };
+}
+
+export function CaseDetail({ item: c }: { item: TestCase }) {
+  return (
+    <>
+      {c.preconditions && <p>前置条件：{c.preconditions}</p>}
+      <ol>
+        {c.steps.map((s, i) => (
+          <li key={i}>{s}</li>
+        ))}
+      </ol>
+      <p>预期结果：{c.expected}</p>
+      {c.test_ref && (
+        <p>
+          对应测试：<Typography.Text code>{c.test_ref}</Typography.Text>
+        </p>
+      )}
+      {c.note && <p>备注：{c.note}</p>}
+    </>
+  );
+}
+
 interface Props {
   requirementId: number;
   items: TestCase[];
   canMark: boolean;
+  checking?: boolean; // 正在执行测试
   onChanged: () => Promise<unknown>;
 }
 
-export function TestCasesPanel({ requirementId, items, canMark, onChanged }: Props) {
+export function TestCasesPanel({ requirementId, items, canMark, checking, onChanged }: Props) {
   const [marking, setMarking] = useState<{ code: string; result: 'failed' | 'skipped' } | null>(null);
   const [form] = Form.useForm<{ note: string }>();
   const mark = useMutation({
@@ -45,23 +72,7 @@ export function TestCasesPanel({ requirementId, items, canMark, onChanged }: Pro
         scroll={{ x: 760 }}
         locale={{ emptyText: '确认需求后，与技术方案一起生成' }}
         expandable={{
-          expandedRowRender: (c) => (
-            <>
-              {c.preconditions && <p>前置条件：{c.preconditions}</p>}
-              <ol>
-                {c.steps.map((s, i) => (
-                  <li key={i}>{s}</li>
-                ))}
-              </ol>
-              <p>预期结果：{c.expected}</p>
-              {c.test_ref && (
-                <p>
-                  对应测试：<Typography.Text code>{c.test_ref}</Typography.Text>
-                </p>
-              )}
-              {c.note && <p>备注：{c.note}</p>}
-            </>
-          ),
+          expandedRowRender: (c) => <CaseDetail item={c} />,
         }}
         columns={[
           { title: '编号', width: 80, dataIndex: 'code' },
@@ -72,7 +83,7 @@ export function TestCasesPanel({ requirementId, items, canMark, onChanged }: Pro
           {
             title: '结果',
             width: 90,
-            render: (_, c) => <Tag color={results[c.result ?? ''].color}>{results[c.result ?? ''].label}</Tag>,
+            render: (_, c) => <Tag color={caseState(c, checking).color}>{caseState(c, checking).label}</Tag>,
           },
           {
             title: '验证',

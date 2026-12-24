@@ -51,7 +51,7 @@ export function ReposPage({ canManage }: { canManage: boolean }) {
         dataSource={repos.data}
         loading={repos.isPending}
         pagination={false}
-        scroll={{ x: 960 }}
+        scroll={{ x: 1040 }}
         locale={{ emptyText: <Empty description={canManage ? '还没有仓库，先添加一个' : '还没有仓库，请联系管理员添加'} /> }}
         columns={[
           {
@@ -94,12 +94,17 @@ export function ReposPage({ canManage }: { canManage: boolean }) {
           },
           {
             title: '操作',
-            width: 260,
+            width: 340,
             render: (_, r) => (
               <Space>
                 {r.clone_status === 'ready' && (
                   <Button size="small" href={`#knowledge/${r.id}`}>
                     知识库
+                  </Button>
+                )}
+                {r.clone_status === 'ready' && (
+                  <Button size="small" href={`#cases/${r.id}`}>
+                    测试用例
                   </Button>
                 )}
                 {canManage && (

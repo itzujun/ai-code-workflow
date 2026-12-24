@@ -32,6 +32,14 @@ type BranchesResp struct {
 	Items   []string `json:"items"`
 }
 
+type CaseRun struct {
+	Result    string `json:"result"`
+	Note      string `json:"note"`
+	CommitSha string `json:"commit_sha"`
+	Author    string `json:"author"` // 为空表示由平台自动执行
+	CreatedAt string `json:"created_at"`
+}
+
 type ChangePasswordReq struct {
 	OldPassword string `json:"old_password"`
 	NewPassword string `json:"new_password"`
@@ -227,6 +235,18 @@ type Repo struct {
 	UpdatedAt     string            `json:"updated_at"`
 }
 
+type RepoCase struct {
+	RequirementId     int64     `json:"requirement_id"`
+	RequirementTitle  string    `json:"requirement_title"`
+	RequirementStatus string    `json:"requirement_status"`
+	Case              TestCase  `json:"case"`
+	Runs              []CaseRun `json:"runs"` // 最近 10 次执行，新的在前
+}
+
+type RepoCasesResp struct {
+	Items []RepoCase `json:"items"`
+}
+
 type RepoIdReq struct {
 	Id int64 `path:"id"`
 }
@@ -283,6 +303,7 @@ type Review struct {
 	CommitSha string    `json:"commit_sha"`
 	Summary   string    `json:"summary"`
 	Findings  []Finding `json:"findings"`
+	AutoFixes int64     `json:"auto_fixes"` // 最近一次人工发言之后，自动修改的轮数
 	CreatedAt string    `json:"created_at"`
 }
 

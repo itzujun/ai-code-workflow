@@ -49,8 +49,9 @@ const tdTask = `任务：根据已确认的 PRD 编写技术方案（TD）和自
 自测用例（test_cases）：
 - 编号为 TC-1、TC-2……，每条验收标准至少有一个用例。
 - 覆盖正常流程、异常输入、边界值；修复缺陷时必须包含能复现该问题的回归用例。
-- 能自动化的使用 auto；只有界面效果等不便自动化的才使用 manual。
-- steps 写成可以直接执行的步骤，expected 写成可以判断对错的结果。`
+- 默认使用 auto，由测试脚本用 mock 数据执行。界面交互、接口异常、时间和并发也要用 mock 自动化；只有必须由人判断的视觉效果或真实第三方联调才使用 manual，并在 preconditions 中说明原因。
+- preconditions 写明 mock 数据的具体值；steps 写成可以直接执行的步骤，expected 写成可以判断对错的具体结果。
+- 步骤相同、只是数据不同的情况合并为一个用例，在 steps 中列出每组输入，在 expected 中列出对应结果。`
 
 func buildPrompt(r *store.Requirement, docType string, prd, current *store.Document, cases []store.TestCase, msgs []store.Message, kb []store.KnowledgeDoc) string {
 	var b strings.Builder
@@ -114,6 +115,7 @@ const codeSystemPrompt = `你在一个 AI 开发工作流平台中工作，负�
 - 不要用搜索去猜测格式或空白字符的问题，以 run_checks 的结果为准。同一个问题修改 3 次仍未解决时，停止尝试，在 summary 中说明。
 - 需要读取或修改多个文件时，在一次回复中同时进行，减少往返次数。
 - 为每个自动用例（kind 为 auto）编写测试。一个测试可以覆盖多个用例，但必须真正验证用例的预期结果。
+- 测试使用 mock 数据，可以重复运行：同一逻辑的多组输入写成数据驱动（表格）测试；外部接口、时间和随机数用 mock 固定，不访问真实的外部服务。数据库沿用仓库现有的测试方式。不要 mock 被测试的逻辑本身。
 - 不要通过删除、跳过或放宽已有测试来让检查通过，也不要为了通过测试而写死结果。如果测试本身有错，在 summary 中说明原因。
 - 修复失败时先找到原因，再修改。
 - 由工具生成的文件要保持与源文件一致；无法手写的锁文件不要修改，由平台的整理命令更新。
@@ -149,11 +151,19 @@ func caseText(cases []store.TestCase) string {
 func buildCodePrompt(c *coding, files []gitops.FileStat, pending []string, msgs []store.Message, failure, step string) string {
 	var b strings.Builder
 	fixing := failure != ""
+	// 处理复审问题时，问题描述已经足够定位，不重复发送文档和之前的对话
+	reviewed := pendingMessage(msgs) && msgs[len(msgs)-1].Auto
+	if reviewed {
+		msgs = msgs[len(msgs)-1:]
+	}
+	brief := fixing || reviewed
 	switch {
 	case fixing:
 		b.WriteString("任务：上一次的改动没有通过检查，请修复。先看失败原因，只阅读相关的文件。\n")
 	case len(pending) > 0 || len(files) > 0 && !c.req.CodeDone && c.req.CodeStep == 0:
 		b.WriteString("任务：上次编写代码时被中断，已有部分改动。请先了解已完成的内容，再补齐剩余部分，不要重写已完成的代码。\n")
+	case reviewed:
+		b.WriteString("任务：处理 AI 复审发现的严重问题。只阅读与这些问题有关的代码。\n")
 	case len(files) > 0 && c.req.CodeDone:
 		b.WriteString("任务：根据用户的最新意见修改代码。\n")
 	default:
@@ -163,16 +173,16 @@ func buildCodePrompt(c *coding, files []gitops.FileStat, pending []string, msgs 
 		block(&b, "本步范围", step)
 	}
 	block(&b, "需求标题", c.req.Title)
-	if fixing && c.repo.CommitDocs {
+	if brief && c.repo.CommitDocs {
 		fmt.Fprintf(&b, "\nPRD、TD 和自测用例在 %sreq-%d 目录中，修复需要时再阅读。\n", docsPrefix, c.req.Id)
 	} else {
-		if !fixing {
+		if !brief {
 			knowledgeBlock(&b, c.kb)
 		}
 		block(&b, "PRD", c.prd.Content)
 		block(&b, "TD", c.td.Content)
 	}
-	if fixing && !strings.Contains(failure, casesFailure) {
+	if brief && !strings.Contains(failure, casesFailure) {
 		b.WriteString("\n用例与测试的对应关系已经保存，tests 只需要返回有变化的，没有变化时返回空数组。\n")
 	} else {
 		block(&b, "自测用例", caseText(c.cases))
@@ -186,8 +196,8 @@ func buildCodePrompt(c *coding, files []gitops.FileStat, pending []string, msgs 
 		if step != "" && c.req.CodeStep > 0 {
 			title = "上一步已经修改的文件，按需阅读"
 		}
-		if fixing {
-			title = "之前已经修改的文件，只阅读与失败有关的"
+		if brief {
+			title = "之前已经修改的文件，只阅读与问题有关的"
 		}
 		block(&b, title, list.String())
 	}

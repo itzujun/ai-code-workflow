@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -191,6 +192,60 @@ func (s *Store) FinishCode(ctx context.Context, job *Job, tdID int64, head, repl
 		}
 		return enqueue(ctx, tx, job.RequirementId, JobReview)
 	})
+}
+
+// AddCaseFailures 记录没有通过测试的自动用例。
+func (s *Store) AddCaseFailures(ctx context.Context, tdID int64, commit string, codes []string) error {
+	for _, code := range codes {
+		if _, err := s.conn.ExecCtx(ctx, `INSERT INTO test_case_runs (test_case_id, commit_sha, result, note)
+			SELECT id, $2, 'failed', '测试没有通过，原因见需求的“检查结果”' FROM test_cases
+			WHERE document_id = $1 AND code = $3 AND kind = 'auto'`, tdID, commit, code); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CaseRun 是用例的一次执行。
+type CaseRun struct {
+	Result    string    `json:"result"`
+	Note      string    `json:"note"`
+	CommitSha string    `json:"commit_sha"`
+	Author    string    `json:"author"` // 为空表示由平台自动执行
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// RepoCase 是仓库中某个需求的用例，Runs 是最近 10 次执行，新的在前。
+type RepoCase struct {
+	TestCase
+	RequirementId     int64     `json:"requirement_id"`
+	RequirementTitle  string    `json:"requirement_title"`
+	RequirementStatus string    `json:"requirement_status"`
+	Runs              []CaseRun `json:"runs"`
+}
+
+// RepoCases 返回仓库中所有未取消的需求的用例，新需求在前，只包含最新版技术方案中的用例。
+func (s *Store) RepoCases(ctx context.Context, repoID int64) ([]RepoCase, error) {
+	var raw string
+	err := s.conn.QueryRowCtx(ctx, &raw, `SELECT COALESCE(jsonb_agg(to_jsonb(t) || jsonb_build_object(
+			'requirement_id', r.id, 'requirement_title', r.title, 'requirement_status', r.status,
+			'result', COALESCE(x.result, ''), 'note', COALESCE(x.note, ''), 'runs', h.runs) ORDER BY r.id DESC, t.id), '[]')::text
+		FROM requirements r
+		JOIN requirement_repos rr ON rr.requirement_id = r.id AND rr.is_target
+		JOIN test_cases t ON t.document_id = (SELECT id FROM documents
+			WHERE requirement_id = r.id AND type = 'td' ORDER BY version DESC LIMIT 1)
+		LEFT JOIN LATERAL (SELECT result, note FROM test_case_runs
+			WHERE test_case_id = t.id AND commit_sha = rr.head_sha ORDER BY id DESC LIMIT 1) x ON true
+		CROSS JOIN LATERAL (SELECT COALESCE(jsonb_agg(jsonb_build_object('result', c.result, 'note', c.note,
+				'commit_sha', c.commit_sha, 'author', COALESCE(u.display_name, ''), 'created_at', c.created_at) ORDER BY c.id DESC), '[]') AS runs
+			FROM (SELECT * FROM test_case_runs WHERE test_case_id = t.id ORDER BY id DESC LIMIT 10) c
+			LEFT JOIN users u ON u.id = c.user_id) h
+		WHERE rr.repo_id = $1 AND r.status <> 'cancelled'`, repoID)
+	if err != nil {
+		return nil, err
+	}
+	cases := []RepoCase{}
+	return cases, json.Unmarshal([]byte(raw), &cases)
 }
 
 // MarkCase 记录手工用例的验证结果，只对当前代码版本有效。

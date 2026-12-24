@@ -99,6 +99,7 @@ type Message struct {
 	Stage     string    `db:"stage"`
 	Role      string    `db:"role"`
 	Author    string    `db:"author"`
+	Auto      bool      `db:"auto"` // 由 AI 复审自动发起的修改意见
 	Content   string    `db:"content"`
 	CreatedAt time.Time `db:"created_at"`
 }
@@ -188,7 +189,8 @@ func (s *Store) CreateRequirement(ctx context.Context, n NewRequirement) (*Requi
 
 func (s *Store) Messages(ctx context.Context, reqID int64) ([]Message, error) {
 	var items []Message
-	err := s.conn.QueryRowsCtx(ctx, &items, `SELECT m.id, m.stage, m.role, COALESCE(u.display_name, 'AI') AS author,
+	err := s.conn.QueryRowsCtx(ctx, &items, `SELECT m.id, m.stage, m.role, COALESCE(u.display_name, CASE m.role WHEN 'user' THEN 'AI 复审' ELSE 'AI' END) AS author,
+		m.role = 'user' AND m.user_id IS NULL AS auto,
 		m.content, m.created_at FROM messages m LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.requirement_id = $1 ORDER BY m.id`, reqID)
 	return items, err

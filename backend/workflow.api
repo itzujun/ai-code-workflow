@@ -323,6 +323,7 @@ type (
 		CommitSha string    `json:"commit_sha"`
 		Summary   string    `json:"summary"`
 		Findings  []Finding `json:"findings"`
+		AutoFixes int64     `json:"auto_fixes"` // 最近一次人工发言之后，自动修改的轮数
 		CreatedAt string    `json:"created_at"`
 	}
 	ApproveReviewReq {
@@ -408,6 +409,23 @@ type (
 		Id         int64 `path:"id"`
 		DocumentId int64 `json:"document_id"`
 	}
+	CaseRun {
+		Result    string `json:"result"`
+		Note      string `json:"note"`
+		CommitSha string `json:"commit_sha"`
+		Author    string `json:"author"` // 为空表示由平台自动执行
+		CreatedAt string `json:"created_at"`
+	}
+	RepoCase {
+		RequirementId     int64     `json:"requirement_id"`
+		RequirementTitle  string    `json:"requirement_title"`
+		RequirementStatus string    `json:"requirement_status"`
+		Case              TestCase  `json:"case"`
+		Runs              []CaseRun `json:"runs"` // 最近 10 次执行，新的在前
+	}
+	RepoCasesResp {
+		Items []RepoCase `json:"items"`
+	}
 )
 
 @server (
@@ -459,6 +477,9 @@ service workflow {
 
 	@handler MarkCase
 	post /requirements/:id/test-cases/:code/runs (MarkCaseReq)
+
+	@handler ListRepoCases
+	get /repos/:id/test-cases (RepoIdReq) returns (RepoCasesResp)
 
 	@handler Pause
 	post /requirements/:id/pause (RequirementIdReq)

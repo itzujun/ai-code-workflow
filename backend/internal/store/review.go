@@ -17,6 +17,9 @@ var (
 
 const SeverityBlocker = "blocker"
 
+// MaxReviewFixes 是复审发现严重问题后，连续自动修改的最多轮数。
+const MaxReviewFixes = 2
+
 type Finding struct {
 	Severity string `json:"severity"` // blocker 或 suggestion
 	File     string `json:"file"`
@@ -47,7 +50,21 @@ func latestReview(ctx context.Context, s sqlx.Session, reqID int64) (*Review, er
 	return r, err
 }
 
-func (s *Store) FinishReview(ctx context.Context, job *Job, commit, summary string, findings []Finding) error {
+// ReviewFixes 返回最近一次人工发言之后，由复审自动发起的修改轮数。
+func (s *Store) ReviewFixes(ctx context.Context, reqID int64) (int64, error) {
+	return reviewFixes(ctx, s.conn, reqID)
+}
+
+// 自动发起的修改意见没有 user_id。
+func reviewFixes(ctx context.Context, s sqlx.Session, reqID int64) (n int64, err error) {
+	err = s.QueryRowCtx(ctx, &n, `SELECT count(*) FROM messages
+		WHERE requirement_id = $1 AND stage = 'code' AND role = 'user' AND user_id IS NULL
+			AND id > (SELECT COALESCE(max(id), 0) FROM messages WHERE requirement_id = $1 AND user_id IS NOT NULL)`, reqID)
+	return n, err
+}
+
+// FinishReview 保存复审结果。fix 是严重问题的修改意见，不为空且没有超过轮数时，自动退回编码让 AI 修改。
+func (s *Store) FinishReview(ctx context.Context, job *Job, commit, summary string, findings []Finding, fix string) error {
 	raw, err := json.Marshal(findings)
 	if err != nil {
 		return err
@@ -57,7 +74,20 @@ func (s *Store) FinishReview(ctx context.Context, job *Job, commit, summary stri
 			VALUES ($1, $2, $3, $4, $5::jsonb)`, job.RequirementId, job.Id, commit, summary, string(raw)); err != nil {
 			return err
 		}
-		return succeed(ctx, tx, job.Id)
+		if err := succeed(ctx, tx, job.Id); err != nil || fix == "" {
+			return err
+		}
+		if n, err := reviewFixes(ctx, tx, job.RequirementId); err != nil || n >= MaxReviewFixes {
+			return err
+		}
+		if _, err := tx.ExecCtx(ctx, `INSERT INTO messages (requirement_id, stage, role, content)
+			VALUES ($1, 'code', 'user', $2)`, job.RequirementId, fix); err != nil {
+			return err
+		}
+		if err := setStatus(ctx, tx, job.RequirementId, StatusCoding); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, job.RequirementId, JobCode)
 	})
 }
 

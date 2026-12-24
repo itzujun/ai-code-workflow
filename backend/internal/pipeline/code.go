@@ -7,8 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/itzujun/ai-code-workflow/backend/internal/agent"
 	"github.com/itzujun/ai-code-workflow/backend/internal/checks"
@@ -126,11 +130,8 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 		if failure == "" {
 			break
 		}
-		if limit := c.fixLimit(); round >= limit {
-			if limit == 0 {
-				return errors.New("检查没有通过。高风险需求不自动修复，请查看检查结果，确认后点击继续")
-			}
-			return fmt.Errorf("已自动修复 %d 轮，检查仍未通过。请查看检查结果，可以在对话中给出建议，或点击继续", limit)
+		if round >= maxFixRounds {
+			return fmt.Errorf("已自动修复 %d 轮，检查仍未通过。请查看检查结果，可以在对话中给出建议，或点击继续", maxFixRounds)
 		}
 	}
 	return p.store.FinishCode(ctx, job, c.td.Id, c.head, reply)
@@ -190,13 +191,6 @@ func (c *coding) updateHead(ctx context.Context) (err error) {
 		return err
 	}
 	return c.store.SetCommits(ctx, c.req.Id, c.base, c.head)
-}
-
-func (c *coding) fixLimit() int {
-	if c.req.RiskLevel == "L3" {
-		return 0
-	}
-	return maxFixRounds
 }
 
 type codeOutput struct {
@@ -401,10 +395,49 @@ func (c *coding) runCommand(ctx context.Context, kind, command string, round int
 	if res.Passed {
 		return "", nil
 	}
+	if kind == "test" && !baseline {
+		if err := c.store.AddCaseFailures(ctx, c.td.Id, c.head, failedCases(c.cases, res.Output)); err != nil {
+			return "", err
+		}
+	}
 	if err := configProblem(kind, command, res); err != nil {
 		return "", err
 	}
 	return failureText(kind, command, res), nil
+}
+
+var failLine = regexp.MustCompile(`\bFAIL(ED)?\b|[×✗✖✕]`)
+
+// failedCases 从测试输出中找出失败的用例。通过的测试通常不会列出，因此没有找到不代表通过。
+func failedCases(cases []store.TestCase, output string) []string {
+	var lines []string
+	for _, line := range strings.Split(output, "\n") {
+		if failLine.MatchString(line) {
+			lines = append(lines, line)
+		}
+	}
+	var codes []string
+	for _, tc := range cases {
+		_, name, _ := strings.Cut(tc.TestRef, "::")
+		if tc.Kind == "auto" && name != "" && slices.ContainsFunc(lines, func(l string) bool { return containsName(l, name) }) {
+			codes = append(codes, tc.Code)
+		}
+	}
+	return codes
+}
+
+// containsName 判断 line 中是否有完整的测试名，避免 TestA1 匹配到 TestA10。
+func containsName(line, name string) bool {
+	for {
+		i := strings.Index(line, name)
+		if i < 0 {
+			return false
+		}
+		line = line[i+len(name):]
+		if next, _ := utf8.DecodeRuneInString(line); line == "" || next != '_' && !unicode.IsLetter(next) && !unicode.IsDigit(next) {
+			return true
+		}
+	}
 }
 
 // missingTests 确认每个自动用例对应的测试确实存在。

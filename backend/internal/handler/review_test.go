@@ -186,6 +186,11 @@ func TestReviewToMerge(t *testing.T) {
 func TestRiskMustBeAccepted(t *testing.T) {
 	api, f, _ := startCodingReviewed(t, `{"summary":"有问题","findings":[{"severity":"blocker","file":"../../etc/hosts","line":3,"title":"会丢数据","detail":"x"},{"severity":"suggestion","file":"feature.txt","line":1,"title":"y","detail":""}]}`)
 	d := api.waitJob("succeeded")
+	// 交给 AI 处理后没有改动代码，不再循环，由人决定
+	if msg := d.Messages[len(d.Messages)-2]; f.count() != 4 || d.Review.AutoFixes != 1 || msg.Author != "AI 复审" ||
+		!strings.Contains(msg.Content, "1. 会丢数据\nx") || strings.Contains(msg.Content, "2. ") {
+		t.Fatalf("AI calls %d, auto fixes %d, message %+v", f.count(), d.Review.AutoFixes, msg)
+	}
 	if fs := d.Review.Findings; len(fs) != 2 || fs[0].File != "" || fs[0].Line != 0 || fs[1].File != "feature.txt" {
 		t.Fatalf("findings %+v", fs)
 	}
@@ -200,7 +205,27 @@ func TestRiskMustBeAccepted(t *testing.T) {
 // startCodingReviewed 预设复审结果。
 func startCodingReviewed(t *testing.T, review string) (*client, *fakeRunner, *store.Store) {
 	t.Helper()
-	return startCoding(t, store.RepoSettings{TestCmd: "true"}, func(dir string) string { return edit("feature.txt", "good")(dir) }, reviewResult(review))
+	return startCoding(t, store.RepoSettings{TestCmd: "true"}, edit("feature.txt", "good"), edit("feature.txt", "good"), reviewResult(review))
+}
+
+func TestReviewBlockersAreFixedAutomatically(t *testing.T) {
+	const blocker = reviewResult(`{"summary":"有问题","findings":[{"severity":"blocker","file":"feature.txt","line":1,"title":"会丢数据","detail":"x"}]}`)
+	// 修改后问题解决，等待人工评审
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: "true"}, edit("feature.txt", "v1"), edit("feature.txt", "v2"), blocker)
+	d := api.waitJob("succeeded")
+	if d.Requirement.Status != "reviewing" || d.Review.AutoFixes != 1 || len(d.Review.Findings) != 0 ||
+		d.Review.CommitSha != d.Requirement.HeadSha || !strings.Contains(f.last().Prompt, "会丢数据（feature.txt:1）") {
+		t.Fatalf("blocker was not fixed: %+v %+v", d.Requirement, d.Review)
+	}
+
+	// 人工提出意见后重新计算轮数，达到上限后停止
+	f.push(edit("feature.txt", "v3"), edit("feature.txt", "v4"), edit("feature.txt", "v5"), blocker, blocker, blocker)
+	calls := f.count()
+	api.want(200, "POST", "/api/requirements/1/messages", `{"content":"换个写法"}`)
+	d = api.waitJob("succeeded")
+	if d.Requirement.Status != "reviewing" || d.Review.AutoFixes != store.MaxReviewFixes || len(d.Review.Findings) != 1 || f.count() != calls+3 {
+		t.Fatalf("limit was not applied: %+v, AI calls %d", d.Review, f.count()-calls)
+	}
 }
 
 func TestForeignRemoteBranchIsNotOverwritten(t *testing.T) {

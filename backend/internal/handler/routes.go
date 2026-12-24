@@ -161,6 +161,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Route{
 				{
 					Method:  http.MethodGet,
+					Path:    "/repos/:id/test-cases",
+					Handler: requirement.ListRepoCasesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/requirements",
 					Handler: requirement.ListRequirementsHandler(serverCtx),
 				},

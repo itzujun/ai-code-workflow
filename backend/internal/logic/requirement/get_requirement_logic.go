@@ -71,7 +71,11 @@ func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*type
 		return nil, mapError(err)
 	}
 	if review != nil {
-		resp.Review = &types.Review{CommitSha: review.CommitSha, Summary: review.Summary, CreatedAt: review.CreatedAt.Format(time.RFC3339)}
+		fixes, err := s.ReviewFixes(l.ctx, r.Id)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		resp.Review = &types.Review{CommitSha: review.CommitSha, Summary: review.Summary, AutoFixes: fixes, CreatedAt: review.CreatedAt.Format(time.RFC3339)}
 		if err := json.Unmarshal([]byte(review.Findings), &resp.Review.Findings); err != nil {
 			return nil, apperr.Internal(err)
 		}

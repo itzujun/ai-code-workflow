@@ -44,7 +44,7 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 "file":{"type":"string","description":"相对仓库根目录的路径"},"line":{"type":"integer","description":"改动后文件中的行号，不确定时为 0"},
 "title":{"type":"string"},"detail":{"type":"string"}}}}}}`
 
-// review 让 AI 用全新的会话复审当前代码。结果只供人工参考，不自动修改代码。
+// review 让 AI 用全新的会话复审当前代码。发现严重问题时自动退回编码修改，轮数有上限；建议只供人工参考。
 func (p *Pipeline) review(ctx context.Context, job *store.Job, progress func(string)) error {
 	c, err := p.load(ctx, job, progress)
 	if err != nil {
@@ -101,9 +101,34 @@ func (p *Pipeline) review(ctx context.Context, job *store.Job, progress func(str
 		if out.Findings == nil {
 			out.Findings = []store.Finding{}
 		}
-		return p.store.FinishReview(ctx, job, c.req.HeadSha, clean(out.Summary), out.Findings)
+		return p.store.FinishReview(ctx, job, c.req.HeadSha, clean(out.Summary), out.Findings, reviewFix(out.Findings))
 	}
 	return fmt.Errorf("AI 多次返回不合格的结果：%w", invalid)
+}
+
+// reviewFix 把严重问题整理成给 AI 的修改意见，没有严重问题时为空。
+func reviewFix(findings []store.Finding) string {
+	var b strings.Builder
+	n := 0
+	for _, f := range findings {
+		if f.Severity != store.SeverityBlocker {
+			continue
+		}
+		n++
+		place := ""
+		if f.File != "" {
+			place = "（" + f.File
+			if f.Line > 0 {
+				place += fmt.Sprintf(":%d", f.Line)
+			}
+			place += "）"
+		}
+		fmt.Fprintf(&b, "\n\n%d. %s%s\n%s", n, f.Title, place, f.Detail)
+	}
+	if n == 0 {
+		return ""
+	}
+	return "复审发现以下严重问题。请先阅读代码确认，属实的进行修改并补充测试；不成立的不要修改，在 summary 中逐条说明原因。" + b.String()
 }
 
 // checkFindings 校验复审结果，并去掉不存在的文件位置。

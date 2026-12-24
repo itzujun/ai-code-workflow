@@ -121,7 +121,7 @@ export function ReviewActions({ detail, onChanged }: Props) {
           type="info"
           showIcon
           title="代码已通过全部检查，下一步：AI 复审"
-          description="由另一个 AI 会话独立检查代码改动，只列出问题，不修改代码。"
+          description="由另一个 AI 会话独立检查代码改动。发现严重问题时会自动修改并重新复审，最多 2 轮。"
           action={
             <Button type="primary" loading={run.isPending} onClick={() => run.mutate(() => act(r.id, 'retry'))}>
               开始 AI 复审
@@ -148,6 +148,9 @@ export function ReviewActions({ detail, onChanged }: Props) {
             <span>
               {blockers > 0 ? '⚠️' : '✅'} AI 复审：{blockers} 个严重问题，{current.findings.length - blockers} 条建议
             </span>
+            {blockers > 0 && !!current.auto_fixes && (
+              <span>已自动处理 {current.auto_fixes} 轮，仍有严重问题，需要你决定。每轮的处理说明见对话</span>
+            )}
             <span>
               {pending.length > 0 ? `⬜ 还有 ${pending.length} 个用例需要在“自测用例”中验证：${pending.map((c) => c.code).join('、')}` : '✅ 自测用例已全部验证'}
             </span>

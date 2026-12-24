@@ -67,6 +67,23 @@ export interface TestCase {
   note: string;
 }
 
+export interface CaseRun {
+  result: Exclude<CaseResult, ''>;
+  note: string;
+  commit_sha: string;
+  author: string; // 为空表示由平台自动执行
+  created_at: string;
+}
+
+/** 仓库中某个需求的用例。 */
+export interface RepoCase {
+  requirement_id: number;
+  requirement_title: string;
+  requirement_status: Status;
+  case: TestCase;
+  runs: CaseRun[]; // 最近 10 次执行，新的在前
+}
+
 export interface CheckRun {
   id: number;
   kind: 'format' | 'build' | 'lint' | 'test' | 'scan' | 'cases';
@@ -110,6 +127,8 @@ export interface Review {
   commit_sha: string;
   summary: string;
   findings: Finding[];
+  /** 最近一次人工发言之后，自动修改的轮数；旧版本后端不返回 */
+  auto_fixes?: number;
   created_at: string;
 }
 
@@ -203,6 +222,8 @@ export const act = (id: number, action: 'reopen' | 'retry' | 'cancel' | 'push' |
 export const getDiff = (id: number) => request<Diff>('GET', path(id, '/diff'));
 export const markCase = (id: number, code: string, result: CaseResult, note = '') =>
   request<null>('POST', path(id, `/test-cases/${code}/runs`), { result, note });
+export const listRepoCases = async (repoId: number) =>
+  (await request<{ items: RepoCase[] }>('GET', `/repos/${repoId}/test-cases`)).items;
 export const listJobs = async (id: number) => (await request<{ items: JobRun[] }>('GET', path(id, '/jobs'))).items;
 export const getJobEvents = async (id: number, jobId: number) =>
   (await request<{ items: JobEvent[] }>('GET', path(id, `/jobs/${jobId}/events`))).items;

@@ -166,15 +166,16 @@ func TestFixLimitAndRetryWithoutAI(t *testing.T) {
 	}
 }
 
-func TestRiskPathStopsAutoFix(t *testing.T) {
+func TestRiskPathStillAutoFixes(t *testing.T) {
 	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: testCmd, RiskRules: []string{"migration"}},
-		func(dir string) string { edit("feature.txt", "bad")(dir); return edit("db/Migrations/1.sql", "x")(dir) })
-	d := api.waitJob("failed")
+		func(dir string) string { edit("feature.txt", "bad")(dir); return edit("db/Migrations/1.sql", "x")(dir) },
+		edit("feature.txt", "good"))
+	d := api.waitJob("succeeded")
 	if d.Requirement.RiskLevel != "L3" || !strings.Contains(d.Requirement.RiskReason, "db/Migrations/1.sql") {
 		t.Fatalf("risk not raised %+v", d.Requirement)
 	}
-	if !strings.Contains(d.Job.Error, "不自动修复") || f.count() != 3 {
-		t.Fatalf("%q, AI calls %d", d.Job.Error, f.count())
+	if d.Requirement.Status != "reviewing" || f.count() != 4 {
+		t.Fatalf("%s, AI calls %d", d.Requirement.Status, f.count())
 	}
 }
 
@@ -199,7 +200,8 @@ func TestMisspelledCommandIsExplained(t *testing.T) {
 
 func TestRetryFormatsBeforeCallingAI(t *testing.T) {
 	cfg := store.RepoSettings{Kind: "backend", TestCmd: `[ ! -f feature.txt ] || grep -q good feature.txt || { echo want good; exit 1; }`, RiskRules: []string{"feature"}}
-	api, f, s := startCoding(t, cfg, edit("feature.txt", "bad"))
+	bad := edit("feature.txt", "bad")
+	api, f, s := startCoding(t, cfg, bad, bad, bad, bad)
 	if d := api.waitJob("failed"); d.Estimate != nil {
 		t.Fatalf("estimate for a finished job %+v", d.Estimate)
 	}
@@ -341,5 +343,26 @@ func TestLargeRequirementIsWrittenInSteps(t *testing.T) {
 	api.waitJob("succeeded")
 	if len(prompts) != 4 || sessions[3] == sessions[2] || strings.Contains(prompts[3], "本步范围") {
 		t.Fatal("follow-up change reused the old session or steps")
+	}
+}
+
+func TestRepoCasesShowEachRun(t *testing.T) {
+	const cmd = `[ ! -f feature.txt ] || grep -q good feature.txt || { echo "--- FAIL: TestFeature (0.00s)"; exit 1; }`
+	api, _, _ := startCoding(t, store.RepoSettings{TestCmd: cmd}, edit("feature.txt", "bad"), edit("feature.txt", "good"))
+	api.waitJob("succeeded")
+	api.want(200, "POST", "/api/requirements/1/test-cases/TC-2/runs", `{"result":"skipped","note":"无需验证"}`)
+	var got, other types.RepoCasesResp
+	api.call("GET", "/api/repos/1/test-cases", "", &got)
+	api.call("GET", "/api/repos/2/test-cases", "", &other)
+	if len(got.Items) != 2 || len(other.Items) != 0 {
+		t.Fatalf("items %+v, other %+v", got.Items, other.Items)
+	}
+	auto, manual := got.Items[0], got.Items[1]
+	if auto.RequirementId != 1 || auto.Case.Result != "passed" || len(auto.Runs) != 2 || auto.Runs[0].Result != "passed" ||
+		auto.Runs[1].Result != "failed" || auto.Runs[1].CommitSha == auto.Runs[0].CommitSha || auto.Runs[0].Author != "" {
+		t.Fatalf("auto case %+v", auto)
+	}
+	if manual.Case.Result != "skipped" || len(manual.Runs) != 1 || manual.Runs[0].Author == "" || manual.Runs[0].Note != "无需验证" {
+		t.Fatalf("manual case %+v", manual)
 	}
 }

@@ -8,7 +8,7 @@ const nextSteps: Record<string, string> = {
   generate_prd: '完成后需要你确认 PRD。',
   generate_td: '完成后需要你确认技术方案。',
   code: '全部检查通过后，会自动开始 AI 复审。',
-  review: '完成后需要你评审代码。',
+  review: '发现严重问题会自动修改并重新复审，最多 2 轮；没有严重问题时等你评审。',
   pr: '完成后会显示 PR 链接。',
   merge: '合并成功后，需求完成。',
 };
@@ -53,7 +53,7 @@ export function ProgressPanel({ job, events, checkRuns, estimate }: Props) {
         {steps && steps.titles.length > 0 && <Steps size="small" current={steps.current} items={steps.titles.map((title) => ({ title }))} />}
         <Typography.Text type="secondary">
           {failed.length > 0 && `上次没有通过：${failed.map((k) => checkNames[k]).join('、')}。`}
-          {job.type === 'review' ? '你可以同时在“自测用例”中验证手工用例。' : '现在不需要你操作。'}
+          {job.type === 'review' ? '你可以同时在“自测用例”中验证手工用例，但代码自动修改后需要重新验证。' : '现在不需要你操作。'}
           {nextSteps[job.type]}
         </Typography.Text>
       </Flex>
