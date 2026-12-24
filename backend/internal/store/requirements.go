@@ -159,6 +159,10 @@ func (s *Store) CreateRequirement(ctx context.Context, n NewRequirement) (*Requi
 		if c, err := res.RowsAffected(); err != nil || c == 0 {
 			return errors.Join(err, ErrBranchInUse)
 		}
+		if _, err := tx.ExecCtx(ctx, `INSERT INTO status_events (requirement_id, status)
+			SELECT id, status FROM requirements WHERE id = $1`, id); err != nil {
+			return err
+		}
 		if err := enqueue(ctx, tx, id, JobGeneratePRD); err != nil {
 			return err
 		}
@@ -451,7 +455,9 @@ func enqueue(ctx context.Context, tx sqlx.Session, reqID int64, jobType string) 
 }
 
 func setStatus(ctx context.Context, tx sqlx.Session, reqID int64, status string) error {
-	_, err := tx.ExecCtx(ctx, `UPDATE requirements SET status = $2, updated_at = now() WHERE id = $1`, reqID, status)
+	_, err := tx.ExecCtx(ctx, `WITH changed AS (UPDATE requirements SET status = $2, updated_at = now()
+		WHERE id = $1 AND status <> $2 RETURNING id, status)
+		INSERT INTO status_events (requirement_id, status) SELECT id, status FROM changed`, reqID, status)
 	return err
 }
 

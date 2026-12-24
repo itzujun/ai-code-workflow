@@ -261,6 +261,10 @@ type (
 		DurationMs int64  `json:"duration_ms"`
 		CreatedAt  string `json:"created_at"`
 	}
+	StatusEvent {
+		Status    string `json:"status"`
+		CreatedAt string `json:"created_at"`
+	}
 	JobEvent {
 		Id        int64  `json:"id"`
 		Content   string `json:"content"`
@@ -289,13 +293,14 @@ type (
 		Progress string `json:"progress"`
 	}
 	RequirementDetail {
-		Requirement Requirement `json:"requirement"`
-		Messages    []Message   `json:"messages"`
-		Documents   []Document  `json:"documents"` // 所有版本，新版本在前
-		TestCases   []TestCase  `json:"test_cases"` // 最新 TD 的自测用例
-		Job         *Job        `json:"job"`
-		CheckRuns   []CheckRun  `json:"check_runs"` // 新的在前
-		Events      []JobEvent  `json:"events"` // 最近任务的日志
+		Requirement Requirement   `json:"requirement"`
+		Messages    []Message     `json:"messages"`
+		Documents   []Document    `json:"documents"` // 所有版本，新版本在前
+		TestCases   []TestCase    `json:"test_cases"` // 最新 TD 的自测用例
+		Job         *Job          `json:"job"`
+		Timeline    []StatusEvent `json:"timeline"` // 状态变化记录，按时间顺序
+		CheckRuns   []CheckRun    `json:"check_runs"` // 新的在前
+		Events      []JobEvent    `json:"events"` // 最近任务的日志
 	}
 	ListRequirementsResp {
 		Items []Requirement `json:"items"`

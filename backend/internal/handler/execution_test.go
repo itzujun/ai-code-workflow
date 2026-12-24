@@ -61,6 +61,13 @@ func TestCodingFixesFailureThenManualCase(t *testing.T) {
 	if n := len(d.CheckRuns); n != 5 || !d.CheckRuns[n-1].IsBaseline || d.CheckRuns[2].Passed || !d.CheckRuns[0].Passed {
 		t.Fatalf("unexpected check runs %+v", d.CheckRuns)
 	}
+	var steps []string
+	for _, e := range d.Timeline {
+		steps = append(steps, e.Status)
+	}
+	if got := strings.Join(steps, " "); got != "clarifying planning coding checking coding checking reviewing" {
+		t.Fatalf("timeline %s", got)
+	}
 	if len(d.Events) == 0 || d.TestCases[0].Result != "passed" || d.TestCases[1].Result != "" {
 		t.Fatalf("unexpected cases %+v", d.TestCases)
 	}
@@ -98,7 +105,7 @@ func TestCodingFixesFailureThenManualCase(t *testing.T) {
 func TestBaselineFailureStopsBeforeAI(t *testing.T) {
 	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: "echo broken; exit 1"})
 	d := api.waitJob("failed")
-	if !strings.Contains(d.Job.Error, "本身没有通过检查") || f.count() != 2 {
+	if !strings.Contains(d.Job.Error, "本身没有通过检查") || !strings.Contains(d.Job.Error, "broken") || f.count() != 2 {
 		t.Fatalf("error %q, AI calls %d", d.Job.Error, f.count())
 	}
 }
@@ -143,5 +150,12 @@ func TestMissingTestIsReported(t *testing.T) {
 	d := api.waitJob("succeeded")
 	if !strings.Contains(f.last().Prompt, "TC-1") || !strings.Contains(f.last().Prompt, "对应的测试不存在") || d.TestCases[0].TestRef != "main_test.go::TestFeature" {
 		t.Fatalf("missing test was accepted: %+v", d.TestCases[0])
+	}
+}
+
+func TestMisspelledCommandIsExplained(t *testing.T) {
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: "mkae test"})
+	if d := api.waitJob("failed"); !strings.Contains(d.Job.Error, "找不到其中的命令") || f.count() != 2 {
+		t.Fatalf("error %q, AI calls %d", d.Job.Error, f.count())
 	}
 }

@@ -28,6 +28,9 @@ func TestRun(t *testing.T) {
 	if r := run("yes line | head -c 200000; echo; echo end; exit 1", time.Minute); len(r.Output) > maxOutput+200 || !strings.Contains(r.Output, "end") {
 		t.Fatalf("output length %d", len(r.Output))
 	}
+	if r := run("mkae test", time.Minute); r.Passed || !r.NotFound {
+		t.Fatalf("%+v", r)
+	}
 	start := time.Now()
 	if r := run("sleep 30 & sleep 30", 200*time.Millisecond); r.Passed || !strings.Contains(r.Output, "已终止") || time.Since(start) > 5*time.Second {
 		t.Fatalf("%+v", r)

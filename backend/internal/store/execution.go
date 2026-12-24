@@ -27,6 +27,19 @@ type JobEvent struct {
 	CreatedAt time.Time `db:"created_at"`
 }
 
+type StatusEvent struct {
+	Status    string    `db:"status"`
+	CreatedAt time.Time `db:"created_at"`
+}
+
+// Timeline 返回需求的状态变化，按时间顺序。
+func (s *Store) Timeline(ctx context.Context, reqID int64) ([]StatusEvent, error) {
+	var items []StatusEvent
+	err := s.conn.QueryRowsCtx(ctx, &items, `SELECT status, created_at FROM status_events
+		WHERE requirement_id = $1 ORDER BY id`, reqID)
+	return items, err
+}
+
 // CheckRuns 返回最近的检查结果，新的在前。
 func (s *Store) CheckRuns(ctx context.Context, reqID int64) ([]CheckRun, error) {
 	var items []CheckRun

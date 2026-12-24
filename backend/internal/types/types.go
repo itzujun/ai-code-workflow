@@ -173,13 +173,14 @@ type Requirement struct {
 }
 
 type RequirementDetail struct {
-	Requirement Requirement `json:"requirement"`
-	Messages    []Message   `json:"messages"`
-	Documents   []Document  `json:"documents"`  // 所有版本，新版本在前
-	TestCases   []TestCase  `json:"test_cases"` // 最新 TD 的自测用例
-	Job         *Job        `json:"job"`
-	CheckRuns   []CheckRun  `json:"check_runs"` // 新的在前
-	Events      []JobEvent  `json:"events"`     // 最近任务的日志
+	Requirement Requirement   `json:"requirement"`
+	Messages    []Message     `json:"messages"`
+	Documents   []Document    `json:"documents"`  // 所有版本，新版本在前
+	TestCases   []TestCase    `json:"test_cases"` // 最新 TD 的自测用例
+	Job         *Job          `json:"job"`
+	Timeline    []StatusEvent `json:"timeline"`   // 状态变化记录，按时间顺序
+	CheckRuns   []CheckRun    `json:"check_runs"` // 新的在前
+	Events      []JobEvent    `json:"events"`     // 最近任务的日志
 }
 
 type RequirementIdReq struct {
@@ -206,6 +207,11 @@ type SetupReq struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
 	Password    string `json:"password"`
+}
+
+type StatusEvent struct {
+	Status    string `json:"status"`
+	CreatedAt string `json:"created_at"`
 }
 
 type SuggestedCommands struct {

@@ -18,6 +18,9 @@ const base: Detail = {
   messages: [{ id: 1, stage: 'prd', role: 'assistant', author: 'AI', content: '已生成初稿', created_at: '' }],
   documents: [doc, { ...doc, id: 4, version: 1, content: '旧内容' }],
   test_cases: [],
+  timeline: [
+    { status: 'clarifying', created_at: '2026-01-01T00:00:00Z' },
+  ],
   check_runs: [],
   events: [],
   job: { type: 'generate_prd', status: 'succeeded', error: '', progress: '' },
@@ -141,4 +144,14 @@ test('旧版本确认过的需求可以开始编码', async () => {
   }));
   await userEvent.click(await screen.findByRole('button', { name: '开始编码' }));
   await waitFor(() => expect(posted[0][0]).toBe('/api/requirements/1/retry'));
+});
+
+test('步骤显示完成时间、用时和开始时间', async () => {
+  show(<RequirementPage id={1} />, () => ({
+    ...base,
+    requirement: { ...base.requirement, status: 'planning' },
+    timeline: [...base.timeline, { status: 'planning', created_at: '2026-01-01T00:10:00Z' }],
+  }));
+  expect(await screen.findByText(/用时 10 分钟/)).toBeInTheDocument();
+  expect(screen.getAllByText(/\d{2}:\d{2} 开始/)).toHaveLength(1);
 });

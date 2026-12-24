@@ -20,6 +20,7 @@ const maxOutput = 32 << 10
 
 type Result struct {
 	Passed   bool
+	NotFound bool // 命令不存在，通常是拼写错误或没有安装
 	Output   string
 	Duration time.Duration
 }
@@ -49,7 +50,9 @@ func Run(ctx context.Context, dir, command string, timeout time.Duration) (Resul
 	case err != nil:
 		text += "\n" + err.Error()
 	}
-	return Result{Passed: err == nil, Output: strings.TrimSpace(text), Duration: time.Since(start)}, nil
+	var exit *exec.ExitError
+	notFound := errors.As(err, &exit) && exit.ExitCode() == 127
+	return Result{Passed: err == nil, NotFound: notFound, Output: strings.TrimSpace(text), Duration: time.Since(start)}, nil
 }
 
 // env 只传递构建需要的变量，不传递 API Key 和数据库连接等信息。

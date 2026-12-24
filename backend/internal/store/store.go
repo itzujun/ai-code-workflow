@@ -202,8 +202,9 @@ func (s *Store) FailInterrupted(ctx context.Context) error {
 			WHERE clone_status = 'cloning'`, msg); err != nil {
 			return err
 		}
-		if _, err := tx.ExecCtx(ctx, `UPDATE requirements SET status = 'coding', updated_at = now()
-			WHERE status = 'checking'`); err != nil {
+		if _, err := tx.ExecCtx(ctx, `WITH changed AS (UPDATE requirements SET status = 'coding', updated_at = now()
+			WHERE status = 'checking' RETURNING id, status)
+			INSERT INTO status_events (requirement_id, status) SELECT id, status FROM changed`); err != nil {
 			return err
 		}
 		_, err := tx.ExecCtx(ctx, `UPDATE jobs SET status = 'failed', error = $1, finished_at = now()

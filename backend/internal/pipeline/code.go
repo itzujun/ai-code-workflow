@@ -60,7 +60,7 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 			return err
 		}
 		if failure != "" {
-			return fmt.Errorf("基准分支 %s 的代码本身没有通过检查，AI 尚未开始修改。请先修复基准分支或检查命令，再重试", c.req.BaseBranch)
+			return fmt.Errorf("基准分支 %s 的代码本身没有通过检查，AI 尚未开始修改。请先修复后再点击继续。\n\n%s", c.req.BaseBranch, lastLines(failure, 20))
 		}
 	case !dirty && !pendingMessage(msgs):
 		// 重试时先检查：上次可能是环境或命令配置的问题，不一定要改代码。
@@ -339,6 +339,10 @@ func (c *coding) runCommand(ctx context.Context, kind, command string, round int
 	if res.Passed {
 		return "", nil
 	}
+	if res.NotFound {
+		// 修改代码解决不了命令配置的问题，直接停止。
+		return "", fmt.Errorf("%s命令无法执行：%s\n系统中找不到其中的命令，请检查拼写或是否已安装。在“仓库管理 → 配置”中修改并保存后，再点击继续", kindNames[kind], command)
+	}
 	return fmt.Sprintf("[%s] 命令 %s 没有通过，输出：\n%s", kindNames[kind], command, res.Output), nil
 }
 
@@ -369,6 +373,11 @@ func (c *coding) missingTests() string {
 func pendingMessage(msgs []store.Message) bool {
 	last := len(msgs) - 1
 	return last >= 0 && msgs[last].Stage == store.StageCode && msgs[last].Role == "user"
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

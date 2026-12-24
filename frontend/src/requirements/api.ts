@@ -73,6 +73,11 @@ export interface CheckRun {
   created_at: string;
 }
 
+export interface StatusEvent {
+  status: Status;
+  created_at: string;
+}
+
 export interface JobEvent {
   id: number;
   content: string;
@@ -90,6 +95,7 @@ export interface Detail {
   messages: Message[];
   documents: Doc[];
   test_cases: TestCase[];
+  timeline: StatusEvent[];
   check_runs: CheckRun[];
   events: JobEvent[];
   job: { type: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; error: string; progress: string } | null;

@@ -8,12 +8,10 @@ import { ChecksPanel, EventsPanel } from './ChecksPanel';
 import { DiffPanel } from './DiffPanel';
 import { DocumentPanel } from './DocumentPanel';
 import { Markdown } from './Markdown';
+import { formatDuration, formatTime, stepOf, stepTimes } from './timeline';
 import { TestCasesPanel } from './TestCasesPanel';
 
 const steps = ['需求', '技术方案', '编码', '检查', '评审', '合并'];
-const stepOf: Partial<Record<Status, number>> = {
-  clarifying: 0, planning: 1, coding: 2, checking: 3, reviewing: 4, merging: 5, done: 6,
-};
 const stageOf: Partial<Record<Status, Stage>> = {
   clarifying: 'prd', planning: 'td', coding: 'code', checking: 'code', reviewing: 'code',
 };
@@ -37,13 +35,27 @@ export function RequirementPage({ id }: { id: number }) {
   if (!query.data) {
     return query.error ? <Alert type="error" showIcon title={query.error.message} /> : <Spin />;
   }
-  const { requirement: r, documents, test_cases, check_runs = [], events = [], job } = query.data;
+  const { requirement: r, documents, test_cases, timeline = [], check_runs = [], events = [], job } = query.data;
   const stage = stageOf[r.status] ?? null;
   const busy = isBusy(query.data);
   const canStart = r.status === 'coding' && !busy && job?.status !== 'failed';
   const current = documents.find((d) => d.type === stage);
   const blocked = busy || job?.status === 'failed' || !current || current.questions.length > 0;
   const step = stepOf[r.status];
+  const times = stepTimes(timeline);
+  // 只显示已完成和进行中的步骤
+  const stepContent = (i: number) => {
+    const t = times[i];
+    if (!t || step === undefined || i > step) return undefined;
+    if (i === step || !t.end) return `${formatTime(t.start)} 开始`;
+    return (
+      <>
+        {formatTime(t.end)} 完成
+        <br />
+        用时 {formatDuration(t.start, t.end)}
+      </>
+    );
+  };
 
   return (
     <Flex vertical gap={16}>
@@ -85,7 +97,7 @@ export function RequirementPage({ id }: { id: number }) {
           )}
         </Space>
       </Flex>
-      {step !== undefined && <Steps size="small" current={step} items={steps.map((title) => ({ title }))} />}
+      {step !== undefined && <Steps size="small" current={step} items={steps.map((title, i) => ({ title, content: stepContent(i) }))} />}
       {run.error && <Alert type="error" showIcon title={run.error.message} />}
       {query.error && <Alert type="warning" showIcon title={`刷新失败：${query.error.message}`} />}
       {r.risk_reason && <Alert type="warning" showIcon title={`风险等级已提高到 L3：${r.risk_reason}`} />}
