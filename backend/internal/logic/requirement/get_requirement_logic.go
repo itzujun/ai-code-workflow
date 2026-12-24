@@ -52,6 +52,7 @@ func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*type
 		Documents:   make([]types.Document, 0, len(docs)),
 		TestCases:   []types.TestCase{},
 		Timeline:    []types.StatusEvent{},
+		Usage:       []types.Usage{},
 		CheckRuns:   []types.CheckRun{},
 		Events:      []types.JobEvent{},
 	}
@@ -68,6 +69,13 @@ func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*type
 	}
 	for _, e := range timeline {
 		resp.Timeline = append(resp.Timeline, types.StatusEvent{Status: e.Status, CreatedAt: e.CreatedAt.Format(time.RFC3339)})
+	}
+	usage, err := s.RequirementUsage(l.ctx, r.Id)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	for _, u := range usage {
+		resp.Usage = append(resp.Usage, types.Usage(u))
 	}
 	runs, err := s.CheckRuns(l.ctx, r.Id)
 	if err != nil {

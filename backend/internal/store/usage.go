@@ -1,0 +1,49 @@
+package store
+
+import "context"
+
+const (
+	UsageFix       = "fix"
+	UsageKnowledge = "knowledge"
+)
+
+// Usage 是 AI 的 token 用量，可以是一次调用，也可以是一个步骤的合计。
+type Usage struct {
+	Stage            string `db:"stage"`
+	Calls            int64  `db:"calls"`
+	InputTokens      int64  `db:"input_tokens"`
+	CacheReadTokens  int64  `db:"cache_read_tokens"`
+	CacheWriteTokens int64  `db:"cache_write_tokens"`
+	OutputTokens     int64  `db:"output_tokens"`
+	DurationMs       int64  `db:"duration_ms"`
+	Partial          bool   `db:"partial"`
+}
+
+const usageCols = `stage, count(*) AS calls, sum(input_tokens)::bigint AS input_tokens,
+	sum(cache_read_tokens)::bigint AS cache_read_tokens, sum(cache_write_tokens)::bigint AS cache_write_tokens,
+	sum(output_tokens)::bigint AS output_tokens, sum(duration_ms)::bigint AS duration_ms, bool_or(partial) AS partial`
+
+// AddUsage 记录一次 AI 调用的用量，所属的需求和仓库取自任务。
+func (s *Store) AddUsage(ctx context.Context, jobID int64, model string, u Usage) error {
+	_, err := s.conn.ExecCtx(ctx, `INSERT INTO ai_usage (job_id, requirement_id, repo_id, stage, model,
+		input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, duration_ms, partial)
+		SELECT id, requirement_id, repo_id, $2, $3, $4, $5, $6, $7, $8, $9 FROM jobs WHERE id = $1`,
+		jobID, u.Stage, model, u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.OutputTokens, u.DurationMs, u.Partial)
+	return err
+}
+
+// RequirementUsage 按步骤合计需求的用量。
+func (s *Store) RequirementUsage(ctx context.Context, reqID int64) ([]Usage, error) {
+	var items []Usage
+	err := s.conn.QueryRowsCtx(ctx, &items, `SELECT `+usageCols+` FROM ai_usage
+		WHERE requirement_id = $1 GROUP BY stage ORDER BY min(id)`, reqID)
+	return items, err
+}
+
+// KnowledgeUsage 合计仓库知识库的用量，没有记录时为空。
+func (s *Store) KnowledgeUsage(ctx context.Context, repoID int64) ([]Usage, error) {
+	var items []Usage
+	err := s.conn.QueryRowsCtx(ctx, &items, `SELECT `+usageCols+` FROM ai_usage
+		WHERE repo_id = $1 AND stage = 'knowledge' GROUP BY stage`, repoID)
+	return items, err
+}

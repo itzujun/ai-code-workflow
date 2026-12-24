@@ -1,4 +1,5 @@
 import { request } from '../api';
+import type { Usage } from '../usage';
 
 export interface KnowledgeDoc {
   id: number; // 0 表示尚未生成
@@ -17,6 +18,7 @@ export interface Knowledge {
   items: KnowledgeDoc[];
   branch: string;
   current_sha: string;
+  usage: Usage[];
   job: { status: 'queued' | 'running' | 'succeeded' | 'failed'; error: string; progress: string } | null;
 }
 

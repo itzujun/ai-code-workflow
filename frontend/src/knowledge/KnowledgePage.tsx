@@ -3,6 +3,7 @@ import { Alert, Button, Card, Empty, Flex, Input, Select, Space, Spin, Tabs, Tag
 import { useState } from 'react';
 import { Markdown } from '../Markdown';
 import { listRepos } from '../repos/api';
+import { formatTokens, totalTokens } from '../usage';
 import { cancelKnowledge, generateKnowledge, getKnowledge, saveKnowledge, type Knowledge, type KnowledgeDoc } from './api';
 
 export function KnowledgePage({ repoId }: { repoId?: number }) {
@@ -47,7 +48,7 @@ function RepoKnowledge({ repoId }: { repoId: number }) {
   const run = useMutation({ mutationFn: (fn: (id: number) => Promise<unknown>) => fn(repoId), onSettled: refresh });
 
   if (!query.data) return query.error ? <Alert type="error" showIcon title={query.error.message} /> : <Spin />;
-  const { items, branch, current_sha, job } = query.data;
+  const { items, branch, current_sha, job, usage = [] } = query.data;
   const busy = isBusy(query.data);
   const done = items.filter((d) => d.id !== 0);
   const outdated = done.filter((d) => d.commit_sha !== current_sha).length;
@@ -67,6 +68,7 @@ function RepoKnowledge({ repoId }: { repoId: number }) {
       <Flex justify="space-between" align="center" gap={16} wrap>
         <Typography.Text type="secondary">
           分支 {branch} · 已生成 {done.length}/{items.length} 个主题。生成 PRD、技术方案和代码时会自动参考。
+          {usage.length > 0 && `累计使用 ${formatTokens(totalTokens(usage))} token${usage.some((u) => u.partial) ? '以上' : ''}。`}
         </Typography.Text>
         <Space>
           {done.length > 0 && <Button onClick={download}>下载</Button>}

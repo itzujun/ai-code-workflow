@@ -28,9 +28,18 @@ type Request struct {
 	Write  bool   // 是否允许修改 Dir 中的文件
 }
 
-// Runner 执行一次 AI 任务，返回符合 Schema 的 JSON。
+// Usage 是一次任务的 token 用量，取自模型服务返回的数据。
+type Usage struct {
+	Model                                string
+	Input, CacheRead, CacheWrite, Output int64 // Input 不含缓存
+	Partial                              bool  // 任务被中断，只统计到已收到的部分
+}
+
+func (u Usage) Total() int64 { return u.Input + u.CacheRead + u.CacheWrite + u.Output }
+
+// Runner 执行一次 AI 任务，返回符合 Schema 的 JSON。失败时也返回已产生的用量。
 type Runner interface {
-	Run(ctx context.Context, req Request, progress func(string)) (json.RawMessage, error)
+	Run(ctx context.Context, req Request, progress func(string)) (json.RawMessage, Usage, error)
 }
 
 // Claude 通过 Claude Code CLI 执行任务，模型由 BaseURL 指向的服务提供。
@@ -40,13 +49,13 @@ type Claude struct {
 	APIKey              func() string
 }
 
-func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (json.RawMessage, error) {
+func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (json.RawMessage, Usage, error) {
 	key := c.APIKey()
 	if key == "" {
-		return nil, ErrNoKey
+		return nil, Usage{}, ErrNoKey
 	}
 	if err := os.MkdirAll(c.ConfigDir, 0o700); err != nil {
-		return nil, err
+		return nil, Usage{}, err
 	}
 	mode, tools := "dontAsk", "Read,Grep,Glob"
 	if req.Write {
@@ -65,26 +74,27 @@ func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (j
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return nil, Usage{}, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("无法启动 Claude Code CLI：%w", err)
+		return nil, Usage{}, fmt.Errorf("无法启动 Claude Code CLI：%w", err)
 	}
-	res, readErr := readEvents(stdout, req.Dir, progress)
+	res, usage, readErr := readEvents(stdout, req.Dir, progress)
+	usage.Model = c.Model
 	waitErr := cmd.Wait()
 	switch {
 	case ctx.Err() != nil:
-		return nil, ctx.Err()
+		return nil, usage, ctx.Err()
 	case res != nil && res.IsError:
-		return nil, fmt.Errorf("AI 执行失败：%s", clean(res.Result))
+		return nil, usage, fmt.Errorf("AI 执行失败：%s", clean(res.Result))
 	case waitErr != nil:
-		return nil, fmt.Errorf("AI 执行失败：%s", clean(stderr.String()+" "+waitErr.Error()))
+		return nil, usage, fmt.Errorf("AI 执行失败：%s", clean(stderr.String()+" "+waitErr.Error()))
 	case readErr != nil:
-		return nil, fmt.Errorf("读取 AI 输出失败：%w", readErr)
+		return nil, usage, fmt.Errorf("读取 AI 输出失败：%w", readErr)
 	case res == nil || len(res.Output) == 0:
-		return nil, errors.New("AI 没有返回结构化结果")
+		return nil, usage, errors.New("AI 没有返回结构化结果")
 	}
-	return res.Output, nil
+	return res.Output, usage, nil
 }
 
 // env 只传递必要的变量，避免把数据库连接等信息交给子进程，也避免继承 ANTHROPIC_*。
@@ -113,16 +123,60 @@ type result struct {
 	IsError bool            `json:"is_error"`
 	Result  string          `json:"result"`
 	Output  json.RawMessage `json:"structured_output"`
+	Usage   apiUsage        `json:"usage"`
+	// 按模型统计，包含 CLI 的辅助调用，比 usage 完整
+	ModelUsage map[string]struct {
+		Input      int64 `json:"inputTokens"`
+		CacheRead  int64 `json:"cacheReadInputTokens"`
+		CacheWrite int64 `json:"cacheCreationInputTokens"`
+		Output     int64 `json:"outputTokens"`
+	} `json:"modelUsage"`
 }
 
-func readEvents(r io.Reader, dir string, progress func(string)) (*result, error) {
+type apiUsage struct {
+	Input      int64 `json:"input_tokens"`
+	CacheRead  int64 `json:"cache_read_input_tokens"`
+	CacheWrite int64 `json:"cache_creation_input_tokens"`
+	Output     int64 `json:"output_tokens"`
+}
+
+func (u *Usage) add(a apiUsage) {
+	u.Input += a.Input
+	u.CacheRead += a.CacheRead
+	u.CacheWrite += a.CacheWrite
+	u.Output += a.Output
+}
+
+// totalUsage 优先使用最终结果中的合计；没有最终结果时，累加已收到的消息。
+func totalUsage(res *result, messages map[string]apiUsage) Usage {
+	var u Usage
+	if res == nil {
+		u.Partial = true
+		for _, m := range messages {
+			u.add(m)
+		}
+		return u
+	}
+	for _, m := range res.ModelUsage {
+		u.add(apiUsage(m))
+	}
+	if u.Total() == 0 {
+		u.add(res.Usage)
+	}
+	return u
+}
+
+func readEvents(r io.Reader, dir string, progress func(string)) (*result, Usage, error) {
 	var res *result
+	messages := map[string]apiUsage{} // 同一条消息会分多次输出，按 ID 去重
 	br := bufio.NewReader(r)
 	for {
 		line, err := br.ReadBytes('\n')
 		var ev struct {
 			Type    string `json:"type"`
 			Message struct {
+				Id      string   `json:"id"`
+				Usage   apiUsage `json:"usage"`
 				Content []struct {
 					Type  string `json:"type"`
 					Name  string `json:"name"`
@@ -137,6 +191,7 @@ func readEvents(r io.Reader, dir string, progress func(string)) (*result, error)
 		if json.Unmarshal(line, &ev) == nil {
 			switch ev.Type {
 			case "assistant":
+				messages[ev.Message.Id] = ev.Message.Usage
 				for _, c := range ev.Message.Content {
 					if c.Type != "tool_use" {
 						continue
@@ -155,15 +210,15 @@ func readEvents(r io.Reader, dir string, progress func(string)) (*result, error)
 			case "result":
 				res = &result{}
 				if err := json.Unmarshal(line, res); err != nil {
-					return nil, err
+					return nil, totalUsage(nil, messages), err
 				}
 			}
 		}
 		if err == io.EOF {
-			return res, nil
+			return res, totalUsage(res, messages), nil
 		}
 		if err != nil {
-			return res, err
+			return res, totalUsage(res, messages), err
 		}
 	}
 }

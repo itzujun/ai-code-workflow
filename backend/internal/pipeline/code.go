@@ -174,7 +174,11 @@ func (c *coding) write(ctx context.Context, msgs []store.Message, failure string
 	if err != nil {
 		return "", err
 	}
-	raw, err := c.callAI(ctx, agent.Request{
+	stage := store.StageCode
+	if failure != "" {
+		stage = store.UsageFix
+	}
+	raw, err := c.callAI(ctx, c.job, stage, agent.Request{
 		Dir: c.dir, Write: true, System: codeSystemPrompt, Schema: codeSchema,
 		Prompt: buildCodePrompt(c, files, msgs, failure),
 	}, c.progress)

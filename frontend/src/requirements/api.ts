@@ -1,4 +1,5 @@
 import { request } from '../api';
+import type { Usage } from '../usage';
 
 export type Status =
   | 'clarifying' | 'planning' | 'coding' | 'checking' | 'reviewing' | 'merging' | 'done' | 'blocked' | 'cancelled';
@@ -96,6 +97,7 @@ export interface Detail {
   documents: Doc[];
   test_cases: TestCase[];
   timeline: StatusEvent[];
+  usage: Usage[];
   check_runs: CheckRun[];
   events: JobEvent[];
   job: { type: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; error: string; progress: string } | null;

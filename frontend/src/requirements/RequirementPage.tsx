@@ -8,10 +8,13 @@ import { ChecksPanel, EventsPanel } from './ChecksPanel';
 import { DiffPanel } from './DiffPanel';
 import { DocumentPanel } from './DocumentPanel';
 import { Markdown } from '../Markdown';
+import { formatTokens, totalTokens, UsagePanel, type Usage } from '../usage';
 import { formatDuration, formatTime, stepOf, stepTimes } from './timeline';
 import { TestCasesPanel } from './TestCasesPanel';
 
 const steps = ['需求', '技术方案', '编码', '检查', '评审', '合并'];
+// 每个步骤包含的用量；检查不使用 AI，自动修复计入编码
+const usageOf: Usage['stage'][][] = [['prd'], ['td'], ['code', 'fix']];
 const stageOf: Partial<Record<Status, Stage>> = {
   clarifying: 'prd', planning: 'td', coding: 'code', checking: 'code', reviewing: 'code',
 };
@@ -35,7 +38,7 @@ export function RequirementPage({ id }: { id: number }) {
   if (!query.data) {
     return query.error ? <Alert type="error" showIcon title={query.error.message} /> : <Spin />;
   }
-  const { requirement: r, documents, test_cases, timeline = [], check_runs = [], events = [], job } = query.data;
+  const { requirement: r, documents, test_cases, timeline = [], usage = [], check_runs = [], events = [], job } = query.data;
   const stage = stageOf[r.status] ?? null;
   const busy = isBusy(query.data);
   const canStart = r.status === 'coding' && !busy && job?.status !== 'failed';
@@ -47,12 +50,26 @@ export function RequirementPage({ id }: { id: number }) {
   const stepContent = (i: number) => {
     const t = times[i];
     if (!t || step === undefined || i > step) return undefined;
-    if (i === step || !t.end) return `${formatTime(t.start)} 开始`;
+    const tokens = totalTokens(usage.filter((u) => usageOf[i]?.includes(u.stage)));
+    const used = tokens > 0 && (
+      <>
+        <br />
+        {formatTokens(tokens)} token
+      </>
+    );
+    if (i === step || !t.end) {
+      return (
+        <>
+          {formatTime(t.start)} 开始{used}
+        </>
+      );
+    }
     return (
       <>
         {formatTime(t.end)} 完成
         <br />
         用时 {formatDuration(t.start, t.end)}
+        {used}
       </>
     );
   };
@@ -151,6 +168,7 @@ export function RequirementPage({ id }: { id: number }) {
                 },
                 { key: 'diff', label: '代码改动', children: <DiffPanel requirementId={id} headSha={r.head_sha ?? ''} /> },
                 { key: 'checks', label: '检查结果', children: <ChecksPanel items={check_runs} /> },
+                { key: 'usage', label: 'Token 用量', children: <UsagePanel items={usage} /> },
                 { key: 'events', label: '执行日志', children: <EventsPanel items={events} /> },
               ]}
             />
@@ -181,9 +199,9 @@ function Chat({ detail, stage, onSent }: { detail: Detail; stage: Stage | null; 
   return (
     <Flex vertical gap={12}>
       <Flex vertical gap={12} style={{ maxHeight: 520, overflowY: 'auto' }}>
-        <Bubble author={r.created_by} content={r.description} mine />
+        <Bubble author={r.created_by} time={r.created_at} content={r.description} mine />
         {messages.map((m) => (
-          <Bubble key={m.id} author={m.author} content={m.content} mine={m.role === 'user'} />
+          <Bubble key={m.id} author={m.author} time={m.created_at} content={m.content} mine={m.role === 'user'} />
         ))}
         {busy && (
           <Space>
@@ -213,10 +231,15 @@ function Chat({ detail, stage, onSent }: { detail: Detail; stage: Stage | null; 
   );
 }
 
-function Bubble({ author, content, mine }: { author: string; content: string; mine: boolean }) {
+function Bubble({ author, time, content, mine }: { author: string; time: string; content: string; mine: boolean }) {
   return (
     <div style={{ padding: 12, borderRadius: 8, background: mine ? '#e6f4ff' : '#f5f5f5' }}>
-      <Typography.Text type="secondary">{author}</Typography.Text>
+      <Flex justify="space-between" gap={8}>
+        <Typography.Text type="secondary">{author}</Typography.Text>
+        <Typography.Text type="secondary" title={new Date(time).toLocaleString('zh-CN')} style={{ fontSize: 12 }}>
+          {formatTime(time)}
+        </Typography.Text>
+      </Flex>
       <Markdown>{content}</Markdown>
     </div>
   );

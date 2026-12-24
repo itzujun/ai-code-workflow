@@ -82,7 +82,7 @@ func (p *Pipeline) Knowledge(ctx context.Context, job *store.Job, progress func(
 		label := fmt.Sprintf("（%d/%d）%s", i+1, len(todo), t.Title)
 		progress(label + "：开始分析")
 		old := current[t.Key]
-		content, sources, err := p.knowledgeTopic(ctx, dir, t, old.Content, func(s string) { progress(label + "：" + s) })
+		content, sources, err := p.knowledgeTopic(ctx, job, dir, t, old.Content, func(s string) { progress(label + "：" + s) })
 		if err != nil {
 			return fmt.Errorf("生成“%s”失败：%w", t.Title, err)
 		}
@@ -100,7 +100,7 @@ func (p *Pipeline) Knowledge(ctx context.Context, job *store.Job, progress func(
 	return nil
 }
 
-func (p *Pipeline) knowledgeTopic(ctx context.Context, dir string, t Topic, old string, progress func(string)) (content, sources string, err error) {
+func (p *Pipeline) knowledgeTopic(ctx context.Context, job *store.Job, dir string, t Topic, old string, progress func(string)) (content, sources string, err error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "任务：编写知识库的“%s”主题。\n内容要求：%s\n其他主题会单独编写，不要重复：", t.Title, t.guide)
 	for _, o := range Topics {
@@ -118,7 +118,7 @@ func (p *Pipeline) knowledgeTopic(ctx context.Context, dir string, t Topic, old 
 		if invalid != nil {
 			prompt += "\n上一次的结果没有通过检查，请修正：" + invalid.Error()
 		}
-		raw, err := p.callAI(ctx, agent.Request{Dir: dir, System: knowledgeSystemPrompt, Prompt: prompt, Schema: knowledgeSchema}, progress)
+		raw, err := p.callAI(ctx, job, store.UsageKnowledge, agent.Request{Dir: dir, System: knowledgeSystemPrompt, Prompt: prompt, Schema: knowledgeSchema}, progress)
 		if err != nil {
 			return "", "", err
 		}

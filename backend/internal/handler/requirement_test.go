@@ -50,7 +50,8 @@ func (f *fakeRunner) push(v ...any) {
 	f.results = append(f.results, v...)
 }
 
-func (f *fakeRunner) Run(ctx context.Context, req agent.Request, _ func(string)) (json.RawMessage, error) {
+func (f *fakeRunner) Run(ctx context.Context, req agent.Request, _ func(string)) (json.RawMessage, agent.Usage, error) {
+	usage := agent.Usage{Model: "fake", Input: 100, CacheRead: 1000, Output: 10}
 	f.mu.Lock()
 	f.reqs = append(f.reqs, req)
 	var next any
@@ -60,15 +61,16 @@ func (f *fakeRunner) Run(ctx context.Context, req agent.Request, _ func(string))
 	f.mu.Unlock()
 	switch v := next.(type) {
 	case string:
-		return json.RawMessage(v), nil
+		return json.RawMessage(v), usage, nil
 	case error:
-		return nil, v
+		return nil, usage, v
 	case func(string) string:
-		return json.RawMessage(v(req.Dir)), nil
+		return json.RawMessage(v(req.Dir)), usage, nil
 	}
 	<-ctx.Done()
 	close(f.stopped)
-	return nil, ctx.Err()
+	usage.Partial = true
+	return nil, usage, ctx.Err()
 }
 
 func (f *fakeRunner) last() agent.Request {

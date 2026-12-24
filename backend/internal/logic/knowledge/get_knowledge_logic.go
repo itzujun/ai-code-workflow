@@ -47,7 +47,14 @@ func (l *GetKnowledgeLogic) GetKnowledge(req *types.RepoIdReq) (*types.Knowledge
 	if err != nil {
 		return nil, apperr.Conflict("git_failed", err.Error())
 	}
-	resp := &types.KnowledgeResp{Items: []types.KnowledgeDoc{}, Branch: repo.CurrentBranch, CurrentSha: sha}
+	resp := &types.KnowledgeResp{Items: []types.KnowledgeDoc{}, Branch: repo.CurrentBranch, CurrentSha: sha, Usage: []types.Usage{}}
+	usage, err := l.svcCtx.Store.KnowledgeUsage(l.ctx, repo.Id)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	for _, u := range usage {
+		resp.Usage = append(resp.Usage, types.Usage(u))
+	}
 	if job != nil {
 		resp.Job = &types.Job{Type: job.Type, Status: job.Status, Error: job.Error, Progress: job.Progress}
 	}

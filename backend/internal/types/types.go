@@ -112,6 +112,7 @@ type KnowledgeResp struct {
 	Items      []KnowledgeDoc `json:"items"`
 	Branch     string         `json:"branch"`      // 仓库的当前分支
 	CurrentSha string         `json:"current_sha"` // 当前分支最近一次获取到的提交
+	Usage      []Usage        `json:"usage"`
 	Job        *Job           `json:"job"`
 }
 
@@ -199,6 +200,7 @@ type RequirementDetail struct {
 	TestCases   []TestCase    `json:"test_cases"` // 最新 TD 的自测用例
 	Job         *Job          `json:"job"`
 	Timeline    []StatusEvent `json:"timeline"`   // 状态变化记录，按时间顺序
+	Usage       []Usage       `json:"usage"`      // 按步骤合计
 	CheckRuns   []CheckRun    `json:"check_runs"` // 新的在前
 	Events      []JobEvent    `json:"events"`     // 最近任务的日志
 }
@@ -286,6 +288,17 @@ type UpdateUserReq struct {
 	DisplayName string `json:"display_name"`
 	Role        string `json:"role,options=admin|member"`
 	Disabled    bool   `json:"disabled"`
+}
+
+type Usage struct {
+	Stage            string `json:"stage"` // prd、td、code、fix、knowledge
+	Calls            int64  `json:"calls"`
+	InputTokens      int64  `json:"input_tokens"` // 不含缓存
+	CacheReadTokens  int64  `json:"cache_read_tokens"`
+	CacheWriteTokens int64  `json:"cache_write_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	DurationMs       int64  `json:"duration_ms"`
+	Partial          bool   `json:"partial"` // 有调用被中断，实际用量可能更多
 }
 
 type User struct {

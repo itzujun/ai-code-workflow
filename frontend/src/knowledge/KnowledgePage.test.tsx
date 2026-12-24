@@ -12,7 +12,7 @@ const empty: KnowledgeDoc = {
 const written: KnowledgeDoc = {
   ...empty, id: 9, version: 1, content: '待办清单项目', sources: ['main.go'], branch: 'main', commit_sha: 'old', source: 'ai', created_at: '2026-01-01T00:00:00Z',
 };
-const base: Knowledge = { items: [empty, { ...empty, topic: 'api', title: '接口说明' }], branch: 'main', current_sha: 'new', job: null };
+const base: Knowledge = { items: [empty, { ...empty, topic: 'api', title: '接口说明' }], branch: 'main', current_sha: 'new', usage: [], job: null };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 let sent: [string, string, unknown][];
 

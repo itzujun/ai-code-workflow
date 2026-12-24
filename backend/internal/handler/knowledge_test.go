@@ -41,6 +41,9 @@ func TestKnowledge(t *testing.T) {
 	f.push(`{"content":"x","sources":["made-up.go"]}`, page, page, errors.New("network down"))
 	api.want(200, "POST", "/api/repos/1/knowledge/generate", "")
 	k := api.waitKnowledge("failed")
+	if len(k.Usage) != 1 || k.Usage[0].Calls != 4 || k.Usage[0].Partial { // 失败的调用也计入
+		t.Fatalf("usage %+v", k.Usage)
+	}
 	if !strings.Contains(k.Job.Error, "network down") || k.Items[1].Id == 0 || k.Items[2].Id != 0 {
 		t.Fatalf("unexpected partial result %+v", k)
 	}
@@ -87,6 +90,11 @@ func TestKnowledge(t *testing.T) {
 		t.Fatal("AI is still running")
 	}
 	api.want(409, "POST", "/api/repos/1/knowledge/cancel", "")
+	for deadline := time.Now().Add(5 * time.Second); !api.knowledge().Usage[0].Partial; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("usage of the cancelled call was not recorded")
+		}
+	}
 	if k = api.knowledge(); k.Items[0].Content != "人工补充的内容" {
 		t.Fatal("content lost after cancel")
 	}

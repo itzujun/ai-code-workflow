@@ -30,7 +30,7 @@ echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read"
 echo '{"type":"result","is_error":false,"result":"","structured_output":{"reply":"ok"}}'
 `)
 	var progress []string
-	out, err := c.Run(context.Background(), Request{Dir: dir, Prompt: "hello"}, func(s string) { progress = append(progress, s) })
+	out, _, err := c.Run(context.Background(), Request{Dir: dir, Prompt: "hello"}, func(s string) { progress = append(progress, s) })
 	if err != nil || string(out) != `{"reply":"ok"}` {
 		t.Fatalf("%s, %v", out, err)
 	}
@@ -43,20 +43,43 @@ func TestRunErrors(t *testing.T) {
 	ctx := context.Background()
 	noop := func(string) {}
 	c := fake(t, `echo '{"type":"result","is_error":true,"result":"401 bad sk-abcdefghijklmnopqrstuvwx"}'; exit 1`)
-	if _, err := c.Run(ctx, Request{Dir: t.TempDir()}, noop); err == nil || !strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "sk-abc") {
+	if _, _, err := c.Run(ctx, Request{Dir: t.TempDir()}, noop); err == nil || !strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "sk-abc") {
 		t.Fatalf("got %v", err)
 	}
-	if _, err := fake(t, `echo '{"type":"result","result":"text"}'`).Run(ctx, Request{Dir: t.TempDir()}, noop); err == nil {
+	if _, _, err := fake(t, `echo '{"type":"result","result":"text"}'`).Run(ctx, Request{Dir: t.TempDir()}, noop); err == nil {
 		t.Fatal("missing output accepted")
 	}
 	c.APIKey = func() string { return "" }
-	if _, err := c.Run(ctx, Request{}, noop); !errors.Is(err, ErrNoKey) {
+	if _, _, err := c.Run(ctx, Request{}, noop); !errors.Is(err, ErrNoKey) {
 		t.Fatalf("got %v", err)
 	}
 	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := fake(t, `sleep 30`).Run(short, Request{Dir: t.TempDir()}, noop); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
+	if _, _, err := fake(t, `sleep 30`).Run(short, Request{Dir: t.TempDir()}, noop); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
 		t.Fatalf("got %v after %s", err, time.Since(start))
+	}
+}
+
+func TestRunReportsUsage(t *testing.T) {
+	// 同一条消息输出两次，只能计一次
+	messages := `echo '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":5,"cache_read_input_tokens":7,"output_tokens":1}}}'
+echo '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":5,"cache_read_input_tokens":7,"output_tokens":2}}}'
+echo '{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":10,"output_tokens":3}}}'
+`
+	usage := `"usage":{"input_tokens":15,"cache_read_input_tokens":7,"cache_creation_input_tokens":4,"output_tokens":9}`
+	for name, tc := range map[string]struct {
+		script string
+		want   Usage
+	}{
+		"interrupted": {messages + "exit 1", Usage{Model: "m", Input: 15, CacheRead: 7, Output: 5, Partial: true}},
+		"result":      {messages + `echo '{"type":"result","structured_output":{},` + usage + `}'`, Usage{Model: "m", Input: 15, CacheRead: 7, CacheWrite: 4, Output: 9}},
+		"failed":      {messages + `echo '{"type":"result","is_error":true,` + usage + `}'`, Usage{Model: "m", Input: 15, CacheRead: 7, CacheWrite: 4, Output: 9}},
+		"model usage": {`echo '{"type":"result","structured_output":{},` + usage + `,"modelUsage":{"a":{"inputTokens":20,"outputTokens":1},"b":{"inputTokens":1,"cacheReadInputTokens":2,"cacheCreationInputTokens":3,"outputTokens":4}}}'`,
+			Usage{Model: "m", Input: 21, CacheRead: 2, CacheWrite: 3, Output: 5}},
+	} {
+		if _, got, _ := fake(t, tc.script).Run(t.Context(), Request{Dir: t.TempDir()}, func(string) {}); got != tc.want {
+			t.Errorf("%s: got %+v, want %+v", name, got, tc.want)
+		}
 	}
 }

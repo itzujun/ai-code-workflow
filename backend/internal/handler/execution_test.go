@@ -72,6 +72,17 @@ func TestCodingFixesFailureThenManualCase(t *testing.T) {
 		t.Fatalf("unexpected cases %+v", d.TestCases)
 	}
 
+	var stages []string
+	for _, u := range d.Usage {
+		if u.Calls != 1 || u.InputTokens != 100 || u.CacheReadTokens != 1000 || u.OutputTokens != 10 || u.Partial {
+			t.Fatalf("usage %+v", u)
+		}
+		stages = append(stages, u.Stage)
+	}
+	if got := strings.Join(stages, " "); got != "prd td code fix" {
+		t.Fatalf("usage stages %s", got)
+	}
+
 	var diff types.DiffResp
 	api.call("GET", "/api/requirements/1/diff", "", &diff)
 	var paths []string

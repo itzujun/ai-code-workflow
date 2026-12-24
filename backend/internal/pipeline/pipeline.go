@@ -13,6 +13,8 @@ import (
 	"github.com/itzujun/ai-code-workflow/backend/internal/agent"
 	"github.com/itzujun/ai-code-workflow/backend/internal/gitops"
 	"github.com/itzujun/ai-code-workflow/backend/internal/store"
+
+	"github.com/zeromicro/go-zero/core/logx"
 )
 
 // 结果不合格时，带着原因最多重试 2 次。
@@ -56,15 +58,31 @@ func (o Options) worktree(reqID int64) string {
 	return filepath.Join(o.WorktreesDir, fmt.Sprintf("req-%d", reqID))
 }
 
-// callAI 执行一次 AI 任务，并把超时转换为可读的错误。
-func (p *Pipeline) callAI(ctx context.Context, in agent.Request, progress func(string)) (json.RawMessage, error) {
+// callAI 执行一次 AI 任务并记录用量，把超时转换为可读的错误。
+func (p *Pipeline) callAI(ctx context.Context, job *store.Job, stage string, in agent.Request, progress func(string)) (json.RawMessage, error) {
 	aiCtx, cancel := context.WithTimeout(ctx, p.opts.AITimeout)
 	defer cancel()
-	raw, err := p.runner.Run(aiCtx, in, progress)
+	start := time.Now()
+	raw, usage, err := p.runner.Run(aiCtx, in, progress)
+	p.recordUsage(ctx, job, stage, usage, time.Since(start))
 	if err != nil && ctx.Err() == nil && aiCtx.Err() != nil {
 		return nil, fmt.Errorf("AI 执行超过 %s，已终止", p.opts.AITimeout)
 	}
 	return raw, err
+}
+
+// recordUsage 保存用量。失败和取消的调用同样消耗 token，因此不受 ctx 取消影响；保存失败不影响任务。
+func (p *Pipeline) recordUsage(ctx context.Context, job *store.Job, stage string, u agent.Usage, d time.Duration) {
+	if u.Total() == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := p.store.AddUsage(ctx, job.Id, u.Model, store.Usage{Stage: stage, InputTokens: u.Input,
+		CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite, OutputTokens: u.Output,
+		DurationMs: d.Milliseconds(), Partial: u.Partial}); err != nil {
+		logx.WithContext(ctx).Errorf("保存任务 %d 的 token 用量失败：%v", job.Id, err)
+	}
 }
 
 // generate 生成或更新当前阶段的文档。每次都传入完整上下文，因此可以安全重试，也能看到人工编辑。
@@ -127,7 +145,7 @@ func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(s
 		} else {
 			progress("AI 正在思考")
 		}
-		raw, err := p.callAI(ctx, in, progress)
+		raw, err := p.callAI(ctx, job, docType, in, progress)
 		if err != nil {
 			return err
 		}

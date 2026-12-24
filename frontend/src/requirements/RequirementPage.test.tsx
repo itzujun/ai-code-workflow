@@ -21,6 +21,7 @@ const base: Detail = {
   timeline: [
     { status: 'clarifying', created_at: '2026-01-01T00:00:00Z' },
   ],
+  usage: [],
   check_runs: [],
   events: [],
   job: { type: 'generate_prd', status: 'succeeded', error: '', progress: '' },
@@ -151,7 +152,18 @@ test('步骤显示完成时间、用时和开始时间', async () => {
     ...base,
     requirement: { ...base.requirement, status: 'planning' },
     timeline: [...base.timeline, { status: 'planning', created_at: '2026-01-01T00:10:00Z' }],
+    usage: [{ stage: 'prd', calls: 1, input_tokens: 2000, cache_read_tokens: 10000, cache_write_tokens: 0, output_tokens: 345, duration_ms: 1, partial: false }],
   }));
-  expect(await screen.findByText(/用时 10 分钟/)).toBeInTheDocument();
+  expect(await screen.findByText(/用时 10 分钟/)).toHaveTextContent('1.2 万 token');
   expect(screen.getAllByText(/\d{2}:\d{2} 开始/)).toHaveLength(1);
+});
+
+test('对话显示每条消息的时间', async () => {
+  const time = '2026-01-02T03:04:00Z';
+  show(<RequirementPage id={1} />, () => ({
+    ...base,
+    messages: [{ id: 99, stage: 'prd', role: 'user', author: '管理员', content: '补充说明', created_at: time }],
+  }));
+  await screen.findByText('补充说明');
+  expect(screen.getByTitle(new Date(time).toLocaleString('zh-CN'))).toBeInTheDocument();
 });
