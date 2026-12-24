@@ -31,8 +31,10 @@ const sum = (items: Usage[], key: 'calls' | 'input_tokens' | 'cache_read_tokens'
   items.reduce((n, u) => n + u[key], 0);
 const number = (n: number) => n.toLocaleString('zh-CN');
 
-export function UsagePanel({ items }: { items: Usage[] }) {
-  if (items.length === 0) return <Empty description="还没有用量记录。只统计启用此功能后的 AI 调用" />;
+export function UsagePanel({ items, running = false }: { items: Usage[]; running?: boolean }) {
+  if (items.length === 0) {
+    return <Empty description={running ? 'AI 正在执行，完成第一步后开始显示用量' : '还没有用量记录。下次 AI 执行时开始统计'} />;
+  }
   return (
     <Flex vertical gap={12}>
       <Descriptions
@@ -60,8 +62,8 @@ export function UsagePanel({ items }: { items: Usage[] }) {
         ]}
       />
       <Typography.Text type="secondary">
-        每次执行结束后更新。编译、测试等检查不使用 AI，不消耗 token。
-        {items.some((u) => u.partial) && ' 带 * 的步骤有执行被中断，实际用量可能更多。'}
+        AI 执行过程中持续更新。编译、测试等检查不使用 AI，不消耗 token。
+        {items.some((u) => u.partial) && (running ? ' 带 * 的步骤正在统计或曾被中断。' : ' 带 * 的步骤有执行被中断，实际用量可能更多。')}
       </Typography.Text>
     </Flex>
   );

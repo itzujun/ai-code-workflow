@@ -168,7 +168,7 @@ export function RequirementPage({ id }: { id: number }) {
                 },
                 { key: 'diff', label: '代码改动', children: <DiffPanel requirementId={id} headSha={r.head_sha ?? ''} /> },
                 { key: 'checks', label: '检查结果', children: <ChecksPanel items={check_runs} /> },
-                { key: 'usage', label: 'Token 用量', children: <UsagePanel items={usage} /> },
+                { key: 'usage', label: 'Token 用量', children: <UsagePanel items={usage} running={busy} /> },
                 { key: 'events', label: '执行日志', children: <EventsPanel items={events} /> },
               ]}
             />

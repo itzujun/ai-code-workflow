@@ -67,9 +67,10 @@ func (f *fakeRunner) Run(ctx context.Context, req agent.Request, _ func(string))
 	case func(string) string:
 		return json.RawMessage(v(req.Dir)), usage, nil
 	}
+	usage.Partial = true
+	req.OnUsage(usage)
 	<-ctx.Done()
 	close(f.stopped)
-	usage.Partial = true
 	return nil, usage, ctx.Err()
 }
 

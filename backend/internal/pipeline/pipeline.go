@@ -62,26 +62,35 @@ func (o Options) worktree(reqID int64) string {
 func (p *Pipeline) callAI(ctx context.Context, job *store.Job, stage string, in agent.Request, progress func(string)) (json.RawMessage, error) {
 	aiCtx, cancel := context.WithTimeout(ctx, p.opts.AITimeout)
 	defer cancel()
-	start := time.Now()
+	record := p.usageRecorder(ctx, job, stage)
+	in.OnUsage = record
 	raw, usage, err := p.runner.Run(aiCtx, in, progress)
-	p.recordUsage(ctx, job, stage, usage, time.Since(start))
+	record(usage)
 	if err != nil && ctx.Err() == nil && aiCtx.Err() != nil {
 		return nil, fmt.Errorf("AI 执行超过 %s，已终止", p.opts.AITimeout)
 	}
 	return raw, err
 }
 
-// recordUsage 保存用量。失败和取消的调用同样消耗 token，因此不受 ctx 取消影响；保存失败不影响任务。
-func (p *Pipeline) recordUsage(ctx context.Context, job *store.Job, stage string, u agent.Usage, d time.Duration) {
-	if u.Total() == 0 {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	if err := p.store.AddUsage(ctx, job.Id, u.Model, store.Usage{Stage: stage, InputTokens: u.Input,
-		CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite, OutputTokens: u.Output,
-		DurationMs: d.Milliseconds(), Partial: u.Partial}); err != nil {
-		logx.WithContext(ctx).Errorf("保存任务 %d 的 token 用量失败：%v", job.Id, err)
+// usageRecorder 返回保存一次调用用量的函数，可以多次调用，后一次覆盖前一次。
+// 失败和取消的调用同样消耗 token，因此不受 ctx 取消影响；保存失败不影响任务。
+func (p *Pipeline) usageRecorder(ctx context.Context, job *store.Job, stage string) func(agent.Usage) {
+	var id int64
+	start := time.Now()
+	return func(u agent.Usage) {
+		if u.Total() == 0 {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		saved, err := p.store.SaveUsage(ctx, id, job.Id, u.Model, store.Usage{Stage: stage, InputTokens: u.Input,
+			CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite, OutputTokens: u.Output,
+			DurationMs: time.Since(start).Milliseconds(), Partial: u.Partial})
+		if err != nil {
+			logx.WithContext(ctx).Errorf("保存任务 %d 的 token 用量失败：%v", job.Id, err)
+			return
+		}
+		id = saved
 	}
 }
 

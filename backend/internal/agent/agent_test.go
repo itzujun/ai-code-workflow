@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,8 +79,13 @@ echo '{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":10,"outpu
 		"model usage": {`echo '{"type":"result","structured_output":{},` + usage + `,"modelUsage":{"a":{"inputTokens":20,"outputTokens":1},"b":{"inputTokens":1,"cacheReadInputTokens":2,"cacheCreationInputTokens":3,"outputTokens":4}}}'`,
 			Usage{Model: "m", Input: 21, CacheRead: 2, CacheWrite: 3, Output: 5}},
 	} {
-		if _, got, _ := fake(t, tc.script).Run(t.Context(), Request{Dir: t.TempDir()}, func(string) {}); got != tc.want {
+		var live []int64
+		req := Request{Dir: t.TempDir(), OnUsage: func(u Usage) { live = append(live, u.Total()) }}
+		if _, got, _ := fake(t, tc.script).Run(t.Context(), req, func(string) {}); got != tc.want {
 			t.Errorf("%s: got %+v, want %+v", name, got, tc.want)
+		}
+		if name != "model usage" && !slices.Equal(live, []int64{13, 14, 27}) {
+			t.Errorf("%s: live usage %v", name, live)
 		}
 	}
 }

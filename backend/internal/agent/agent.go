@@ -26,6 +26,8 @@ type Request struct {
 	Prompt string
 	Schema string // 返回值的 JSON Schema
 	Write  bool   // 是否允许修改 Dir 中的文件
+	// OnUsage 在执行过程中报告到目前为止的累计用量，可以为空
+	OnUsage func(Usage)
 }
 
 // Usage 是一次任务的 token 用量，取自模型服务返回的数据。
@@ -79,7 +81,12 @@ func (c *Claude) Run(ctx context.Context, req Request, progress func(string)) (j
 	if err := cmd.Start(); err != nil {
 		return nil, Usage{}, fmt.Errorf("无法启动 Claude Code CLI：%w", err)
 	}
-	res, usage, readErr := readEvents(stdout, req.Dir, progress)
+	res, usage, readErr := readEvents(stdout, req.Dir, progress, func(u Usage) {
+		if req.OnUsage != nil {
+			u.Model = c.Model
+			req.OnUsage(u)
+		}
+	})
 	usage.Model = c.Model
 	waitErr := cmd.Wait()
 	switch {
@@ -166,7 +173,7 @@ func totalUsage(res *result, messages map[string]apiUsage) Usage {
 	return u
 }
 
-func readEvents(r io.Reader, dir string, progress func(string)) (*result, Usage, error) {
+func readEvents(r io.Reader, dir string, progress func(string), onUsage func(Usage)) (*result, Usage, error) {
 	var res *result
 	messages := map[string]apiUsage{} // 同一条消息会分多次输出，按 ID 去重
 	br := bufio.NewReader(r)
@@ -191,7 +198,10 @@ func readEvents(r io.Reader, dir string, progress func(string)) (*result, Usage,
 		if json.Unmarshal(line, &ev) == nil {
 			switch ev.Type {
 			case "assistant":
-				messages[ev.Message.Id] = ev.Message.Usage
+				if messages[ev.Message.Id] != ev.Message.Usage {
+					messages[ev.Message.Id] = ev.Message.Usage
+					onUsage(totalUsage(nil, messages))
+				}
 				for _, c := range ev.Message.Content {
 					if c.Type != "tool_use" {
 						continue

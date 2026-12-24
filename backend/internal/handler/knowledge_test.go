@@ -83,6 +83,11 @@ func TestKnowledge(t *testing.T) {
 	if !strings.Contains(f.last().Prompt, "人工补充的内容") {
 		t.Fatal("manual edits are not kept when regenerating")
 	}
+	for deadline := time.Now().Add(5 * time.Second); !api.knowledge().Usage[0].Partial; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("usage is not shown while the AI is running")
+		}
+	}
 	api.want(200, "POST", "/api/repos/1/knowledge/cancel", "")
 	select {
 	case <-f.stopped:
@@ -90,10 +95,8 @@ func TestKnowledge(t *testing.T) {
 		t.Fatal("AI is still running")
 	}
 	api.want(409, "POST", "/api/repos/1/knowledge/cancel", "")
-	for deadline := time.Now().Add(5 * time.Second); !api.knowledge().Usage[0].Partial; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("usage of the cancelled call was not recorded")
-		}
+	if u := api.knowledge().Usage[0]; u.Calls != 9 || u.OutputTokens != 90 { // 过程中和结束时的保存不重复计算
+		t.Fatalf("usage after cancel %+v", u)
 	}
 	if k = api.knowledge(); k.Items[0].Content != "人工补充的内容" {
 		t.Fatal("content lost after cancel")

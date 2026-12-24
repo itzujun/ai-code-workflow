@@ -23,13 +23,20 @@ const usageCols = `stage, count(*) AS calls, sum(input_tokens)::bigint AS input_
 	sum(cache_read_tokens)::bigint AS cache_read_tokens, sum(cache_write_tokens)::bigint AS cache_write_tokens,
 	sum(output_tokens)::bigint AS output_tokens, sum(duration_ms)::bigint AS duration_ms, bool_or(partial) AS partial`
 
-// AddUsage 记录一次 AI 调用的用量，所属的需求和仓库取自任务。
-func (s *Store) AddUsage(ctx context.Context, jobID int64, model string, u Usage) error {
-	_, err := s.conn.ExecCtx(ctx, `INSERT INTO ai_usage (job_id, requirement_id, repo_id, stage, model,
+// SaveUsage 记录一次 AI 调用的用量并返回记录 ID，所属的需求和仓库取自任务。
+// id 为 0 时新建，否则更新：调用过程中会多次保存累计用量。
+func (s *Store) SaveUsage(ctx context.Context, id, jobID int64, model string, u Usage) (int64, error) {
+	if id != 0 {
+		_, err := s.conn.ExecCtx(ctx, `UPDATE ai_usage SET input_tokens = $2, cache_read_tokens = $3,
+			cache_write_tokens = $4, output_tokens = $5, duration_ms = $6, partial = $7 WHERE id = $1`,
+			id, u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.OutputTokens, u.DurationMs, u.Partial)
+		return id, err
+	}
+	err := s.conn.QueryRowCtx(ctx, &id, `INSERT INTO ai_usage (job_id, requirement_id, repo_id, stage, model,
 		input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, duration_ms, partial)
-		SELECT id, requirement_id, repo_id, $2, $3, $4, $5, $6, $7, $8, $9 FROM jobs WHERE id = $1`,
+		SELECT id, requirement_id, repo_id, $2, $3, $4, $5, $6, $7, $8, $9 FROM jobs WHERE id = $1 RETURNING id`,
 		jobID, u.Stage, model, u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.OutputTokens, u.DurationMs, u.Partial)
-	return err
+	return id, err
 }
 
 // RequirementUsage 按步骤合计需求的用量。
