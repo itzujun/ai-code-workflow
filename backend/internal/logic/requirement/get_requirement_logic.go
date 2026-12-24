@@ -58,6 +58,14 @@ func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*type
 		Events:      []types.JobEvent{},
 	}
 	resp.Job = jobview.From(job)
+	if job != nil && (job.Status == "queued" || job.Status == "running") {
+		e, err := s.Estimate(l.ctx, r.Id, job.Type)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		resp.Estimate = &types.Estimate{Samples: e.Samples, MinMs: e.MinMs, MaxMs: e.MaxMs,
+			LimitMs: l.svcCtx.Config.AI.Timeout.Milliseconds()}
+	}
 	for _, m := range msgs {
 		resp.Messages = append(resp.Messages, types.Message{Id: m.Id, Stage: m.Stage, Role: m.Role,
 			Author: m.Author, Content: m.Content, CreatedAt: m.CreatedAt.Format(time.RFC3339)})

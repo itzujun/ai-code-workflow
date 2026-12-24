@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CheckRun, Job, JobEvent } from './api';
+import type { CheckRun, Estimate, Job, JobEvent } from './api';
 
 const NARRATION = '说明：';
 const READ = '正在阅读 ';
@@ -90,6 +90,20 @@ export function formatElapsed(ms: number): string {
   if (s < 60) return `${s} 秒`;
   if (s < 3600) return `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
   return `${Math.floor(s / 3600)} 小时 ${Math.floor((s % 3600) / 60)} 分`;
+}
+
+/** 根据以往用时说明还需要多久；percent 为 null 时不显示进度条。 */
+export function describeEstimate(e: Estimate, elapsed: number): { text: string; percent: number | null; late: boolean } {
+  const limit = `单次 AI 执行最长 ${formatElapsed(e.limit_ms).replace(' 0 秒', '钟')}，到时会自动停止`;
+  if (e.samples === 0) return { text: `还没有以往用时可以参考。${limit}`, percent: null, late: false };
+  const range =
+    e.samples === 1 ? `上次用时 ${formatElapsed(e.max_ms)}` : `以往 ${e.samples} 次用时 ${formatElapsed(e.min_ms)} 到 ${formatElapsed(e.max_ms)}`;
+  if (elapsed > e.max_ms) return { text: `比以往都久（${range}）。${limit}`, percent: null, late: true };
+  return {
+    text: `预计还需 ${formatElapsed(e.max_ms - elapsed)}以内（${range}，仅供参考）`,
+    percent: Math.min(95, Math.round((elapsed / e.max_ms) * 100)),
+    late: false,
+  };
 }
 
 /** 每秒更新的当前时间。 */

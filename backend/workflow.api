@@ -306,6 +306,12 @@ type (
 		StartedAt      string   `json:"started_at"`
 		PhaseStartedAt string   `json:"phase_started_at"`
 	}
+	Estimate {
+		Samples int64 `json:"samples"` // 参考的以往执行次数，0 表示没有参考
+		MinMs   int64 `json:"min_ms"`
+		MaxMs   int64 `json:"max_ms"`
+		LimitMs int64 `json:"limit_ms"` // 单次 AI 执行的最长时间
+	}
 	JobRun {
 		Id         int64  `json:"id"`
 		Type       string `json:"type"`
@@ -332,6 +338,7 @@ type (
 		TestCases   []TestCase    `json:"test_cases"` // 最新 TD 的自测用例
 		Job         *Job          `json:"job"`
 		Timeline    []StatusEvent `json:"timeline"` // 状态变化记录，按时间顺序
+		Estimate    *Estimate     `json:"estimate"` // 任务执行时的用时参考
 		Usage       []Usage       `json:"usage"` // 按步骤合计
 		CheckRuns   []CheckRun    `json:"check_runs"` // 新的在前
 		Events      []JobEvent    `json:"events"` // 最近任务的日志

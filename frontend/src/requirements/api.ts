@@ -90,6 +90,13 @@ export interface Job {
   phase_started_at: string;
 }
 
+export interface Estimate {
+  samples: number; // 参考的以往执行次数
+  min_ms: number;
+  max_ms: number;
+  limit_ms: number; // 单次 AI 执行的最长时间
+}
+
 export interface JobRun {
   id: number;
   type: string;
@@ -121,6 +128,7 @@ export interface Detail {
   usage: Usage[];
   check_runs: CheckRun[];
   events: JobEvent[];
+  estimate?: Estimate | null;
   job: Job | null;
 }
 

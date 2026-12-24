@@ -71,8 +71,14 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 		if err := c.store.SetPhase(ctx, job.Id, phasePrecheck, 0); err != nil {
 			return err
 		}
-		if failure, err = c.check(ctx, 0); err != nil {
+		// 先整理：只是格式问题时，不需要让 AI 处理。
+		if failure, err = c.commit(ctx, 0); err != nil {
 			return err
+		}
+		if failure == "" {
+			if failure, err = c.check(ctx, 0); err != nil {
+				return err
+			}
 		}
 		needAI = failure != ""
 	}

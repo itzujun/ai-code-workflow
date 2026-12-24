@@ -93,6 +93,26 @@ func (s *Store) JobEvents(ctx context.Context, reqID, jobID int64) ([]JobEvent, 
 	return items, err
 }
 
+type Estimate struct {
+	Samples int64 `db:"samples"`
+	MinMs   int64 `db:"min_ms"`
+	MaxMs   int64 `db:"max_ms"`
+}
+
+// Estimate 返回同一仓库最近 10 次同类执行的用时范围。
+// 编码没有通过检查也算完整执行；中断、配置错误和没有调用 AI 的执行不计入。
+func (s *Store) Estimate(ctx context.Context, reqID int64, jobType string) (*Estimate, error) {
+	return queryOne[Estimate](ctx, s.conn, `SELECT count(*) AS samples, COALESCE(min(ms), 0)::bigint AS min_ms,
+		COALESCE(max(ms), 0)::bigint AS max_ms FROM (
+			SELECT extract(epoch FROM j.finished_at - j.started_at) * 1000 AS ms FROM jobs j
+			JOIN requirement_repos rr ON rr.requirement_id = j.requirement_id AND rr.is_target
+			WHERE rr.repo_id = (SELECT repo_id FROM requirement_repos WHERE requirement_id = $1 AND is_target)
+				AND j.type = $2 AND (j.phases = '' OR j.phases LIKE '%write%')
+				AND (j.status = 'succeeded' OR j.status = 'failed' AND EXISTS (SELECT 1 FROM check_runs c
+					WHERE c.job_id = j.id AND NOT c.is_baseline AND c.created_at > j.finished_at - interval '5 seconds'))
+			ORDER BY j.id DESC LIMIT 10) t`, reqID, jobType)
+}
+
 // SetPhase 记录任务进入新的阶段，round 是自动修复轮次。
 func (s *Store) SetPhase(ctx context.Context, jobID int64, phase string, round int) error {
 	_, err := s.conn.ExecCtx(ctx, `UPDATE jobs SET phases = CASE WHEN phases = '' THEN $2 ELSE phases || ',' || $2 END,

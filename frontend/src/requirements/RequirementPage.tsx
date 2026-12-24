@@ -120,7 +120,7 @@ export function RequirementPage({ id }: { id: number }) {
       {step !== undefined && <Steps size="small" current={step} items={steps.map((title, i) => ({ title, content: stepContent(i) }))} />}
       {run.error && <Alert type="error" showIcon title={run.error.message} />}
       {query.error && <Alert type="warning" showIcon title={`刷新失败：${query.error.message}`} />}
-      {busy && job && <ProgressPanel job={job} events={events} checkRuns={check_runs} />}
+      {busy && job && <ProgressPanel job={job} events={events} checkRuns={check_runs} estimate={query.data.estimate} />}
       {!busy && job?.status !== 'failed' && (stage === 'prd' || stage === 'td') && current && (
         <Alert
           type="info"

@@ -1,7 +1,7 @@
-import { Card, Flex, Spin, Steps, Typography } from 'antd';
+import { Card, Flex, Progress, Spin, Steps, Typography } from 'antd';
 import { checkNames } from './ChecksPanel';
-import type { CheckRun, Job, JobEvent } from './api';
-import { countActions, failedKinds, formatElapsed, jobSteps, toActivities, useNow } from './progress';
+import type { CheckRun, Estimate, Job, JobEvent } from './api';
+import { countActions, describeEstimate, failedKinds, formatElapsed, jobSteps, toActivities, useNow } from './progress';
 import { formatTime } from './timeline';
 
 const nextSteps: Record<string, string> = {
@@ -14,10 +14,11 @@ interface Props {
   job: Job;
   events: JobEvent[];
   checkRuns: CheckRun[];
+  estimate?: Estimate | null;
 }
 
 /** 任务执行时显示：现在做什么、进行到哪一步、是否还在活动、接下来要用户做什么。 */
-export function ProgressPanel({ job, events, checkRuns }: Props) {
+export function ProgressPanel({ job, events, checkRuns, estimate }: Props) {
   const now = useNow();
   if (job.status === 'queued') {
     return (
@@ -28,6 +29,7 @@ export function ProgressPanel({ job, events, checkRuns }: Props) {
   }
   const steps = jobSteps(job);
   const started = job.started_at || events[0]?.created_at;
+  const expected = estimate && started ? describeEstimate(estimate, now - Date.parse(started)) : null;
   const failed = job.type === 'code' && (!steps || job.phases?.at(-1) === 'write') ? failedKinds(checkRuns) : [];
   return (
     <Card size="small">
@@ -39,6 +41,12 @@ export function ProgressPanel({ job, events, checkRuns }: Props) {
           </Flex>
           {started && <Typography.Text type="secondary">已运行 {formatElapsed(now - Date.parse(started))}</Typography.Text>}
         </Flex>
+        {expected && (
+          <div>
+            {expected.percent !== null && <Progress percent={expected.percent} showInfo={false} size="small" status="active" />}
+            <Typography.Text type={expected.late ? 'warning' : undefined}>{expected.text}</Typography.Text>
+          </div>
+        )}
         {steps && <Steps size="small" current={steps.current} items={steps.titles.map((title) => ({ title }))} />}
         <Typography.Text type="secondary">
           {failed.length > 0 && `上次没有通过：${failed.map((k) => checkNames[k]).join('、')}。`}

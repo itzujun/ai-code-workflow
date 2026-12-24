@@ -187,3 +187,26 @@ func TestMisspelledCommandIsExplained(t *testing.T) {
 		t.Fatalf("error %q, AI calls %d", d.Job.Error, f.count())
 	}
 }
+
+func TestRetryFormatsBeforeCallingAI(t *testing.T) {
+	cfg := store.RepoSettings{Kind: "backend", TestCmd: `[ ! -f feature.txt ] || grep -q good feature.txt`, RiskRules: []string{"feature"}}
+	api, f, s := startCoding(t, cfg, edit("feature.txt", "bad"))
+	if d := api.waitJob("failed"); d.Estimate != nil {
+		t.Fatalf("estimate for a finished job %+v", d.Estimate)
+	}
+	calls := f.count()
+	cfg.FormatCmd = "sed -i.bak s/bad/good/ feature.txt && rm feature.txt.bak"
+	if _, err := s.UpdateRepo(t.Context(), 1, cfg); err != nil {
+		t.Fatal(err)
+	}
+	api.want(200, "POST", "/api/requirements/1/retry", "")
+	if d := api.waitJob("succeeded"); d.Requirement.Status != "reviewing" || f.count() != calls {
+		t.Fatalf("status %s, AI calls %d", d.Requirement.Status, f.count()-calls)
+	}
+
+	// 没有通过检查的执行计入参考，没有调用 AI 的重试不计入
+	api.want(200, "POST", "/api/requirements/1/messages", `{"content":"换个写法"}`)
+	if e := api.waitJob("running").Estimate; e == nil || e.Samples != 1 || e.MaxMs <= 0 || e.LimitMs <= 0 {
+		t.Fatalf("estimate %+v", e)
+	}
+}
