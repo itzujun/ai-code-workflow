@@ -18,7 +18,7 @@ func toRequirement(r *store.Requirement) *types.Requirement {
 	return &types.Requirement{
 		Id: r.Id, Title: r.Title, Description: r.Description, TaskType: r.TaskType, RiskLevel: r.RiskLevel, RiskReason: r.RiskReason,
 		Status: r.Status, RepoId: r.RepoId, Repo: strings.TrimPrefix(r.Repo, "github.com/"),
-		BaseBranch: r.BaseBranch, WorkBranch: r.WorkBranch, TargetBranch: r.TargetBranch, HeadSha: r.HeadSha, PrNumber: r.PrNumber, PrUrl: r.PrUrl, MergeSha: r.MergeSha, CreatedBy: r.CreatedBy,
+		BaseBranch: r.BaseBranch, WorkBranch: r.WorkBranch, TargetBranch: r.TargetBranch, HeadSha: r.HeadSha, PushedSha: r.PushedSha, PrNumber: r.PrNumber, PrUrl: r.PrUrl, MergeSha: r.MergeSha, CreatedBy: r.CreatedBy,
 		CreatedAt: r.CreatedAt.Format(time.RFC3339), UpdatedAt: r.UpdatedAt.Format(time.RFC3339),
 	}
 }

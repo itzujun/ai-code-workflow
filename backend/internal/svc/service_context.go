@@ -22,6 +22,7 @@ import (
 type ServiceContext struct {
 	Config    config.Config
 	Store     *store.Store
+	Pipeline  *pipeline.Pipeline
 	Worker    *worker.Worker
 	ReposDir  string
 	Auth      rest.Middleware
@@ -61,13 +62,15 @@ func NewServiceContext(ctx context.Context, c config.Config) (*ServiceContext, e
 
 // New 组装依赖，不访问数据库。
 func New(c config.Config, s *store.Store, runner agent.Runner, f forge.Forge, tracker proc.Tracker, dataDir string) *ServiceContext {
+	p := pipeline.New(s, runner, pipeline.Options{
+		WorktreesDir: filepath.Join(dataDir, "worktrees"), AITimeout: c.AI.Timeout, MaxTokens: c.AI.MaxTokens,
+		CheckTimeout: c.Worker.CheckTimeout, PollInterval: c.Worker.PollInterval, Forge: f, Tracker: tracker,
+	})
 	return &ServiceContext{
-		Config: c,
-		Store:  s,
-		Worker: worker.New(s, pipeline.New(s, runner, pipeline.Options{
-			WorktreesDir: filepath.Join(dataDir, "worktrees"), AITimeout: c.AI.Timeout, MaxTokens: c.AI.MaxTokens, CheckTimeout: c.Worker.CheckTimeout,
-			PollInterval: c.Worker.PollInterval, Forge: f, Tracker: tracker,
-		}), worker.Options{
+		Config:   c,
+		Store:    s,
+		Pipeline: p,
+		Worker: worker.New(s, p, worker.Options{
 			Concurrency: c.Worker.Concurrency, CloneTimeout: c.Worker.CloneTimeout,
 		}),
 		ReposDir:  filepath.Join(dataDir, "repos"),

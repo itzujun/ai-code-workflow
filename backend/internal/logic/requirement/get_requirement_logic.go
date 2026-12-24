@@ -58,6 +58,14 @@ func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*type
 		Events:      []types.JobEvent{},
 	}
 	resp.Job = jobview.From(job)
+	resp.HasCode = r.HeadSha != "" && r.HeadSha != r.BaseSha
+	if job != nil && job.Status != "queued" && job.Status != "running" {
+		files, err := l.svcCtx.Pipeline.Uncommitted(l.ctx, r)
+		if err != nil {
+			return nil, apperr.Internal(err)
+		}
+		resp.Uncommitted = int64(len(files))
+	}
 	review, err := s.LatestReview(l.ctx, r.Id)
 	if err != nil {
 		return nil, mapError(err)

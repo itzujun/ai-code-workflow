@@ -306,3 +306,16 @@ test('PR 提交后更换目标分支，要先更新 PR 才能合并', async () =
   await userEvent.click(screen.getByRole('button', { name: '把 PR 改为合并到 release' }));
   await waitFor(() => expect(posted).toEqual([['/api/requirements/1/target', { target_branch: 'release' }]]));
 });
+
+test('有没提交的改动时可以提交并推送，推送后显示拉取命令', async () => {
+  let detail: Detail = { ...coded, requirement: { ...coded.requirement, status: 'coding' }, job: { ...coded.job!, status: 'failed' }, uncommitted: 3, has_code: true };
+  show(<RequirementPage id={1} />, (url) => (url.endsWith('/diff') ? diff : detail), () => {
+    detail = { ...detail, uncommitted: 0, requirement: { ...detail.requirement, pushed_sha: detail.requirement.head_sha } };
+    return json(null);
+  });
+  expect(await screen.findByText('有 3 个文件还没有提交')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '提交并推送' }));
+  expect(await screen.findByText(/git switch ai\/req-1 && git pull --ff-only/)).toBeInTheDocument();
+  expect(posted[0]![0]).toBe('/api/requirements/1/push');
+  expect(screen.queryByRole('button', { name: '提交并推送' })).toBeNull();
+});

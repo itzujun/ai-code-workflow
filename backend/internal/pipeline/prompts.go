@@ -129,14 +129,14 @@ const codeSchema = `{"type":"object","additionalProperties":false,"required":["s
 "name":{"type":"string","description":"测试名，必须与文件中的文字完全一致"}}}}}}`
 
 // buildCodePrompt 只提供当前需要的内容：提示词会随 AI 的每次请求重复发送。
-// pending 是尚未提交的文件，说明上次执行被中断。
+// pending 是尚未提交的文件，说明上次执行被中断。中断后用户也可能已经提交了改动。
 func buildCodePrompt(c *coding, files []gitops.FileStat, pending []string, msgs []store.Message, failure string) string {
 	var b strings.Builder
 	fixing := failure != ""
 	switch {
 	case fixing:
 		b.WriteString("任务：上一次的改动没有通过检查，请修复。先看失败原因，只阅读相关的文件。\n")
-	case len(pending) > 0:
+	case len(pending) > 0 || len(files) > 0 && c.unfinished():
 		b.WriteString("任务：上次编写代码时被中断，已有部分改动。请先了解已完成的内容，再补齐剩余部分，不要重写已完成的代码。\n")
 	case len(files) > 0:
 		b.WriteString("任务：根据用户的最新意见修改代码。\n")

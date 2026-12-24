@@ -24,6 +24,7 @@ export interface Requirement {
   /** 合并到的分支；旧版本后端不返回 */
   target_branch?: string;
   head_sha: string;
+  pushed_sha?: string;
   pr_number: number;
   pr_url: string;
   merge_sha: string;
@@ -149,6 +150,10 @@ export interface Detail {
   check_runs: CheckRun[];
   events: JobEvent[];
   review?: Review | null;
+  /** 尚未提交的文件数 */
+  uncommitted?: number;
+  /** 工作分支上有已提交的改动；旧版本后端不返回 */
+  has_code?: boolean;
   estimate?: Estimate | null;
   job: Job | null;
 }
@@ -192,7 +197,7 @@ export const sendMessage = (id: number, content: string) => request<null>('POST'
 export const saveDocument = (id: number, base_id: number, content: string) =>
   request<null>('POST', path(id, '/documents'), { base_id, content });
 export const approve = (id: number, document_id: number) => request<null>('POST', path(id, '/approvals'), { document_id });
-export const act = (id: number, action: 'reopen' | 'retry' | 'cancel') => request<null>('POST', path(id, `/${action}`));
+export const act = (id: number, action: 'reopen' | 'retry' | 'cancel' | 'push') => request<null>('POST', path(id, `/${action}`));
 export const getDiff = (id: number) => request<Diff>('GET', path(id, '/diff'));
 export const markCase = (id: number, code: string, result: CaseResult, note = '') =>
   request<null>('POST', path(id, `/test-cases/${code}/runs`), { result, note });

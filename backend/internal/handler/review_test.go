@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/itzujun/ai-code-workflow/backend/internal/agent"
 	"github.com/itzujun/ai-code-workflow/backend/internal/forge"
 	"github.com/itzujun/ai-code-workflow/backend/internal/store"
 	"github.com/itzujun/ai-code-workflow/backend/internal/types"
@@ -206,4 +207,57 @@ func TestForeignRemoteBranchIsNotOverwritten(t *testing.T) {
 	if d = api.waitJob("failed"); !strings.Contains(d.Job.Error, "上有其他提交") || f.forge.created != 0 {
 		t.Fatalf("%q", d.Job.Error)
 	}
+}
+
+func TestPushCodeForLocalReview(t *testing.T) {
+	const pushURL = "/api/requirements/1/push"
+	remote := func(f *fakeRunner, branch, file string) string {
+		out, _ := exec.Command("git", "-C", f.forge.src, "show", branch+":"+file).Output()
+		return string(out)
+	}
+	// 编码中断：提交并推送未完成的改动，继续时接着写，而不是只检查
+	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: "true"}, func(ctx context.Context, req agent.Request) string {
+		edit("feature.txt", "half")(req.Dir)
+		req.OnUsage(agent.Usage{Model: "fake", CacheRead: 6_000_000})
+		<-ctx.Done()
+		return ""
+	}, edit("feature.txt", "good"))
+	d := api.waitJob("failed")
+	if d.Uncommitted != 2 || d.HasCode {
+		t.Fatalf("uncommitted %d, has code %v", d.Uncommitted, d.HasCode)
+	}
+	api.want(200, "POST", pushURL, "")
+	branch := d.Requirement.WorkBranch
+	d = api.detail()
+	if d.Uncommitted != 0 || !d.HasCode || d.Requirement.PushedSha != d.Requirement.HeadSha || remote(f, branch, "feature.txt") != "half" {
+		t.Fatalf("not pushed: %+v", d.Requirement)
+	}
+	api.want(200, "POST", "/api/requirements/1/retry", "")
+	d = api.waitJob("succeeded")
+	if !strings.Contains(f.last().Prompt, "不要重写已完成的代码") || d.Requirement.Status != "reviewing" || d.Requirement.PushedSha == d.Requirement.HeadSha {
+		t.Fatalf("coding was not continued: %+v", d.Requirement)
+	}
+	api.want(200, "POST", pushURL, "")
+	api.want(200, "POST", pushURL, "") // 重复推送没有影响
+	if remote(f, branch, "feature.txt") != "good" {
+		t.Fatal("new version was not pushed")
+	}
+
+	// 远程有其他人的提交时不覆盖
+	f.push(edit("feature.txt", "good v2"))
+	api.want(200, "POST", "/api/requirements/1/messages", `{"content":"换个写法"}`)
+	api.waitJob("succeeded")
+	if out, err := exec.Command("git", "-C", f.forge.src, "branch", "-f", branch, "main").CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	api.want(409, "POST", pushURL, "")
+	if remote(f, branch, "feature.txt") != "" {
+		t.Fatal("remote branch was overwritten")
+	}
+}
+
+func TestPushWithoutCode(t *testing.T) {
+	api, _, _ := startCoding(t, store.RepoSettings{TestCmd: "echo broken; exit 1"})
+	api.waitJob("failed")
+	api.want(409, "POST", "/api/requirements/1/push", "")
 }

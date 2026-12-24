@@ -156,6 +156,11 @@ func approveCommit(ctx context.Context, tx sqlx.Session, reqID, userID int64, ga
 	return err
 }
 
+// WhileIdle 在没有任务执行时调用 fn，期间不能开始新任务。fn 不能修改 requirements 表。
+func (s *Store) WhileIdle(ctx context.Context, reqID int64, fn func(context.Context, *Requirement) error) error {
+	return s.idle(ctx, reqID, func(ctx context.Context, _ sqlx.Session, r *Requirement) error { return fn(ctx, r) })
+}
+
 // SetPushed 记录已推送的提交，用于下次推送前确认远程分支没有被他人修改。
 func (s *Store) SetPushed(ctx context.Context, reqID int64, sha string) error {
 	_, err := s.conn.ExecCtx(ctx, `UPDATE requirement_repos SET pushed_sha = $2 WHERE requirement_id = $1 AND is_target`, reqID, sha)

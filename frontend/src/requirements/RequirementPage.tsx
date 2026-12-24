@@ -6,6 +6,7 @@ import {
 } from './api';
 import { checkNames, ChecksPanel } from './ChecksPanel';
 import { EventsPanel } from './EventsPanel';
+import { CodePanel } from './CodePanel';
 import { DiffPanel } from './DiffPanel';
 import { DocumentPanel } from './DocumentPanel';
 import { Markdown } from '../Markdown';
@@ -155,6 +156,7 @@ export function RequirementPage({ id }: { id: number }) {
           action={<Button onClick={() => run.mutate(() => act(id, 'retry'))}>{stage === 'code' ? '继续' : '重试'}</Button>}
         />
       )}
+      {!busy && stage === 'code' && <CodePanel detail={query.data} onChanged={refresh} />}
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={9}>
           <Card title="对话" size="small">

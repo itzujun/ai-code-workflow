@@ -244,6 +244,7 @@ type Requirement struct {
 	WorkBranch   string `json:"work_branch"`
 	TargetBranch string `json:"target_branch"` // 合并到的分支，默认是基准分支
 	HeadSha      string `json:"head_sha"`
+	PushedSha    string `json:"pushed_sha"` // 最近一次推送的提交
 	PrNumber     int64  `json:"pr_number"`
 	PrUrl        string `json:"pr_url"`
 	MergeSha     string `json:"merge_sha"`
@@ -255,8 +256,10 @@ type Requirement struct {
 type RequirementDetail struct {
 	Requirement Requirement   `json:"requirement"`
 	Messages    []Message     `json:"messages"`
-	Documents   []Document    `json:"documents"`  // 所有版本，新版本在前
-	TestCases   []TestCase    `json:"test_cases"` // 最新 TD 的自测用例
+	Documents   []Document    `json:"documents"`   // 所有版本，新版本在前
+	TestCases   []TestCase    `json:"test_cases"`  // 最新 TD 的自测用例
+	Uncommitted int64         `json:"uncommitted"` // 尚未提交的文件数，任务执行中不统计
+	HasCode     bool          `json:"has_code"`    // 工作分支上有已提交的改动
 	Job         *Job          `json:"job"`
 	Timeline    []StatusEvent `json:"timeline"`   // 状态变化记录，按时间顺序
 	Review      *Review       `json:"review"`     // 最近一次 AI 复审

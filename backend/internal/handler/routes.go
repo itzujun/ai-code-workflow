@@ -211,6 +211,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/requirements/:id/push",
+					Handler: requirement.PushCodeHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/requirements/:id/reopen",
 					Handler: requirement.ReopenHandler(serverCtx),
 				},
