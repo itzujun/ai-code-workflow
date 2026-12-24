@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/itzujun/ai-code-workflow/backend/internal/proc"
 )
@@ -188,6 +189,28 @@ func StashChanges(ctx context.Context, dir, message string) (bool, error) {
 // PushBranch 把提交 sha 推送到远程分支，不使用强制推送。
 // known 是平台上次推送的提交；远程分支是其他内容时报错，不覆盖他人的代码。
 func PushBranch(ctx context.Context, repoDir, branch, sha, known string) error {
+	var err error
+	for range pushAttempts {
+		attempt, cancel := context.WithTimeout(ctx, pushTimeout)
+		err = pushOnce(attempt, repoDir, branch, sha, known)
+		timedOut := attempt.Err() != nil
+		cancel()
+		if err == nil || ctx.Err() != nil || !timedOut && !networkError.MatchString(err.Error()) {
+			return err
+		}
+		// 网络问题可以安全重试：每次都会先查询远程分支，已经推送成功时直接返回
+	}
+	return fmt.Errorf("连接 GitHub 超时或中断，已重试 %d 次，请检查网络后再试：%w", pushAttempts-1, err)
+}
+
+const pushAttempts = 3
+
+var (
+	pushTimeout  = 80 * time.Second // 单次尝试；卡住的连接会更早被 git 断开，见 run
+	networkError = regexp.MustCompile(`(?i)timed? ?out|unable to access|could not resolve|connection (reset|refused|closed)|early EOF|hung up|RPC failed|too slow|SSL_ERROR|LibreSSL`)
+)
+
+func pushOnce(ctx context.Context, repoDir, branch, sha, known string) error {
 	ref := "refs/heads/" + branch
 	out, err := run(ctx, repoDir, "ls-remote", "origin", ref)
 	if err != nil {
@@ -282,6 +305,12 @@ func DiffStat(ctx context.Context, dir, from, to string) ([]FileStat, error) {
 	return files, nil
 }
 
+// IsAncestor 判断提交 old 是否存在，并且是 head 的祖先。
+func IsAncestor(ctx context.Context, dir, old, head string) bool {
+	_, err := run(ctx, dir, "merge-base", "--is-ancestor", old, head)
+	return err == nil
+}
+
 func Diff(ctx context.Context, dir, from, to string) (string, error) {
 	return run(ctx, dir, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", from, to)
 }
@@ -329,6 +358,8 @@ func run(ctx context.Context, dir string, args ...string) (string, error) {
 		"GCM_INTERACTIVE=never",
 		"GIT_SSH_COMMAND=ssh -o BatchMode=yes",
 		"LC_ALL=C",
+		// 30 秒没有传输数据时断开，避免一直卡住
+		"GIT_HTTP_LOW_SPEED_LIMIT=1", "GIT_HTTP_LOW_SPEED_TIME=30",
 	)
 	// git 会启动子进程，取消时要终止整个进程组。
 	proc.KillGroupOnCancel(cmd)

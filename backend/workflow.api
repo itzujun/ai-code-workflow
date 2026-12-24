@@ -460,23 +460,26 @@ service workflow {
 	@handler MarkCase
 	post /requirements/:id/test-cases/:code/runs (MarkCaseReq)
 
-	@handler ApproveReview
-	post /requirements/:id/review-approval (ApproveReviewReq)
-
 	@handler Pause
 	post /requirements/:id/pause (RequirementIdReq)
-
-	@handler PushCode
-	post /requirements/:id/push (RequirementIdReq)
-
-	@handler SetTarget
-	put /requirements/:id/target (SetTargetReq)
 
 	@handler ApproveMerge
 	post /requirements/:id/merge (ApproveMergeReq)
 
 	@handler Cancel
 	post /requirements/:id/cancel (RequirementIdReq)
+}
+
+// 推送可能较慢，使用更长的超时时间
+@server (
+	prefix:     /api
+	group:      requirement
+	middleware: Auth
+	timeout:    300s
+)
+service workflow {
+	@handler PushCode
+	post /requirements/:id/push (RequirementIdReq)
 }
 
 // 创建时需要检查远程分支，超时时间更长
@@ -489,6 +492,12 @@ service workflow {
 service workflow {
 	@handler CreateRequirement
 	post /requirements (CreateRequirementReq) returns (Requirement)
+
+	@handler ApproveReview
+	post /requirements/:id/review-approval (ApproveReviewReq)
+
+	@handler SetTarget
+	put /requirements/:id/target (SetTargetReq)
 }
 
 type (

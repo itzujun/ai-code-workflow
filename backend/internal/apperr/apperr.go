@@ -49,5 +49,8 @@ func Handle(ctx context.Context, err error) (int, any) {
 		logx.WithContext(ctx).Errorf("internal error: %v", ie.err)
 		return http.StatusInternalServerError, Body{"internal", "服务内部错误，请查看后端日志"}
 	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return http.StatusGatewayTimeout, Body{"timeout", "操作超时，请稍后重试"}
+	}
 	return http.StatusBadRequest, Body{"invalid_request", "请求参数有误：" + err.Error()}
 }

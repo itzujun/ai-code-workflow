@@ -216,11 +216,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
-					Path:    "/requirements/:id/push",
-					Handler: requirement.PushCodeHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
 					Path:    "/requirements/:id/reopen",
 					Handler: requirement.ReopenHandler(serverCtx),
 				},
@@ -228,16 +223,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/requirements/:id/retry",
 					Handler: requirement.RetryHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/requirements/:id/review-approval",
-					Handler: requirement.ApproveReviewHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPut,
-					Path:    "/requirements/:id/target",
-					Handler: requirement.SetTargetHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -255,8 +240,33 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Route{
 				{
 					Method:  http.MethodPost,
+					Path:    "/requirements/:id/push",
+					Handler: requirement.PushCodeHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api"),
+		rest.WithTimeout(300000*time.Millisecond),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.Auth},
+			[]rest.Route{
+				{
+					Method:  http.MethodPost,
 					Path:    "/requirements",
 					Handler: requirement.CreateRequirementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/requirements/:id/review-approval",
+					Handler: requirement.ApproveReviewHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPut,
+					Path:    "/requirements/:id/target",
+					Handler: requirement.SetTargetHandler(serverCtx),
 				},
 			}...,
 		),

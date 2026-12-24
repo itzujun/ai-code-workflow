@@ -2,7 +2,6 @@ package requirement
 
 import (
 	"context"
-	"errors"
 
 	"github.com/itzujun/ai-code-workflow/backend/internal/apperr"
 	"github.com/itzujun/ai-code-workflow/backend/internal/store"
@@ -37,14 +36,11 @@ func (l *PushCodeLogic) PushCode(req *types.RequirementIdReq) error {
 		pushErr = l.svcCtx.Pipeline.Publish(ctx, r)
 		return nil
 	})
+	if pushErr != nil { // 超时后事务也会失败，优先返回推送的错误
+		return apperr.Conflict("push_failed", pushErr.Error())
+	}
 	if err != nil {
 		return mapError(err)
-	}
-	if errors.Is(pushErr, context.Canceled) {
-		return apperr.Internal(pushErr)
-	}
-	if pushErr != nil {
-		return apperr.Conflict("push_failed", pushErr.Error())
 	}
 	return nil
 }

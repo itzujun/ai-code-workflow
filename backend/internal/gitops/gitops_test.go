@@ -90,3 +90,37 @@ func TestRedact(t *testing.T) {
 		t.Fatalf("not redacted: %s", got)
 	}
 }
+
+func TestPushBranchRetriesNetworkErrors(t *testing.T) {
+	// 用假的 git 模拟：前两次 push 连接失败，第三次成功
+	bin, count := t.TempDir(), filepath.Join(t.TempDir(), "count")
+	script := `#!/bin/sh
+case "$1" in
+ls-remote) exit 0 ;;
+push) echo x >> ` + count + `
+  [ "$(wc -l < ` + count + `)" -ge "$SUCCEED_AT" ] && exit 0
+  echo "$PUSH_ERROR" >&2; exit 1 ;;
+esac`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	for _, tc := range []struct {
+		succeedAt, message string
+		calls              int
+		want               string
+	}{
+		{"3", "fatal: unable to access: Operation timed out", 3, ""},
+		{"9", "fatal: unable to access: Operation timed out", 3, "请检查网络"},
+		{"9", "! [rejected] non-fast-forward", 1, "rejected"},
+	} {
+		_ = os.Remove(count)
+		t.Setenv("SUCCEED_AT", tc.succeedAt)
+		t.Setenv("PUSH_ERROR", tc.message)
+		err := PushBranch(t.Context(), t.TempDir(), "b", "sha", "")
+		out, _ := os.ReadFile(count)
+		if n := strings.Count(string(out), "x"); n != tc.calls || (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: %d calls, %v", tc, n, err)
+		}
+	}
+}
