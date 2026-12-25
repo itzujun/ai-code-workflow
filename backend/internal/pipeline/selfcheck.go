@@ -89,12 +89,40 @@ func (c *coding) checkCommands() []checkCommand {
 }
 
 func failureText(kind, command string, res checks.Result) string {
-	return fmt.Sprintf("[%s] 命令 %s 没有通过，输出：\n%s", kindNames[kind], command, trimOutput(res.Output))
+	return fmt.Sprintf("[%s] 命令 %s 没有通过，输出：\n%s", kindNames[kind], command, summarizeOutput(res.Output))
+}
+
+var failureLine = regexp.MustCompile(`(?i)error|fail|panic|undefined|cannot use|expected|received|want |assert|exception|traceback|✗|✖|✕|×|●|\.go:\d+|\.(ts|tsx|js|jsx|vue|py):\d+`)
+
+// summarizeOutput 只保留报错相关的行：失败输出会随自动修复的每次请求重复发送。
+func summarizeOutput(s string) string {
+	const maxLines, maxChars = 60, 3000
+	var kept []string
+	chars, omitted := 0, 0
+	for _, line := range strings.Split(strings.TrimSpace(s), "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" {
+			continue
+		}
+		if !failureLine.MatchString(t) || len(kept) >= maxLines || chars+len([]rune(line)) > maxChars {
+			omitted++
+			continue
+		}
+		kept = append(kept, line)
+		chars += len([]rune(line)) + 1
+	}
+	if len(kept) == 0 {
+		return trimOutput(s)
+	}
+	if omitted > 0 {
+		kept = append(kept, fmt.Sprintf("……（已省略 %d 行无关输出）", omitted))
+	}
+	return strings.Join(kept, "\n")
 }
 
 // trimOutput 保留开头和结尾：这些内容会随 AI 的每次请求重复发送。
 func trimOutput(s string) string {
-	const head, tail = 2000, 6000
+	const head, tail = 500, 1500
 	r := []rune(s)
 	if len(r) <= head+tail {
 		return s

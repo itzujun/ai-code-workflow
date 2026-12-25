@@ -28,8 +28,12 @@ test('步骤位置：修复时回到编写，没有执行的检查不显示', ()
 });
 
 test('只取最近一组检查的失败项', () => {
-  const run = (kind: CheckRun['kind'], passed: boolean, commit_sha: string) => ({ kind, passed, commit_sha, round: 0 }) as CheckRun;
+  const run = (kind: CheckRun['kind'], passed: boolean, commit_sha: string, job_id = 1) =>
+    ({ kind, passed, commit_sha, round: 0, job_id }) as CheckRun;
   expect(failedKinds([run('test', false, 'b'), run('lint', false, 'b'), run('build', true, 'b'), run('scan', false, 'a')])).toEqual(['lint', 'test']);
+  expect(failedKinds([run('build', false, '', 2), run('build', false, '', 1)])).toEqual(['build']);
+  expect(failedKinds([run('build', false, '', 2), run('lint', false, '', 1)], 2)).toEqual(['build']);
+  expect(failedKinds([run('build', false, '', 1)], 2)).toEqual([]);
   expect(failedKinds([])).toEqual([]);
 });
 

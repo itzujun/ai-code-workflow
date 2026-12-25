@@ -98,9 +98,9 @@ echo '{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":10,"outpu
 		script string
 		want   Usage
 	}{
-		"interrupted": {messages + "exit 1", Usage{Model: "m", Input: 15, CacheRead: 7, Output: 5, Partial: true}},
-		"result":      {messages + `echo '{"type":"result","structured_output":{},` + usage + `}'`, Usage{Model: "m", Input: 15, CacheRead: 7, CacheWrite: 4, Output: 9}},
-		"failed":      {messages + `echo '{"type":"result","is_error":true,` + usage + `}'`, Usage{Model: "m", Input: 15, CacheRead: 7, CacheWrite: 4, Output: 9}},
+		"interrupted": {messages + "exit 1", Usage{Model: "m", Input: 15, CacheRead: 7, Output: 5, Context: 10, Partial: true}},
+		"result":      {messages + `echo '{"type":"result","structured_output":{},` + usage + `}'`, Usage{Model: "m", Input: 15, CacheRead: 7, CacheWrite: 4, Output: 9, Context: 10}},
+		"failed":      {messages + `echo '{"type":"result","is_error":true,` + usage + `}'`, Usage{Model: "m", Input: 15, CacheRead: 7, CacheWrite: 4, Output: 9, Context: 10}},
 		"model usage": {`echo '{"type":"result","structured_output":{},` + usage + `,"modelUsage":{"a":{"inputTokens":20,"outputTokens":1},"b":{"inputTokens":1,"cacheReadInputTokens":2,"cacheCreationInputTokens":3,"outputTokens":4}}}'`,
 			Usage{Model: "m", Input: 21, CacheRead: 2, CacheWrite: 3, Output: 5}},
 	} {

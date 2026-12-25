@@ -18,5 +18,7 @@ AI:
   BaseURL: https://api.deepseek.com/anthropic
   Model: deepseek-flash
   Timeout: 30m
-  # 每次执行最多使用的 token（包含缓存命中），达到后暂停等你决定；0 表示不限制
-  MaxTokens: 5000000
+  # 每次执行最多使用的 token（只计非缓存的输入和输出），达到后暂停等你决定；0 表示不限制
+  MaxTokens: 1000000
+  # 单个 AI 会话的上下文上限（token），达到后自动新开会话继续；0 表示不限制
+  ContextLimit: 120000

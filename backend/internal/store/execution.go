@@ -12,6 +12,7 @@ import (
 
 type CheckRun struct {
 	Id         int64     `db:"id"`
+	JobId      int64     `db:"job_id"`
 	Kind       string    `db:"kind"`
 	Round      int64     `db:"round"`
 	IsBaseline bool      `db:"is_baseline"`
@@ -45,7 +46,7 @@ func (s *Store) Timeline(ctx context.Context, reqID int64) ([]StatusEvent, error
 // CheckRuns 返回最近的检查结果，新的在前。
 func (s *Store) CheckRuns(ctx context.Context, reqID int64) ([]CheckRun, error) {
 	var items []CheckRun
-	err := s.conn.QueryRowsCtx(ctx, &items, `SELECT id, kind, round, is_baseline, command, commit_sha, passed, output,
+	err := s.conn.QueryRowsCtx(ctx, &items, `SELECT id, job_id, kind, round, is_baseline, command, commit_sha, passed, output,
 		duration_ms, created_at FROM check_runs WHERE requirement_id = $1 ORDER BY id DESC LIMIT 50`, reqID)
 	return items, err
 }
@@ -135,9 +136,25 @@ func (s *Store) SetCodeStep(ctx context.Context, reqID int64, step int, done boo
 	return err
 }
 
-// SetSession 记录需求使用的 AI 会话。同一个需求尽量复用同一个会话，以复用已读的上下文和缓存。
+// SetSession 记录需求使用的 AI 会话，并清空上一个会话的上下文大小。
+// 同一个需求尽量复用同一个会话，以复用已读的上下文和缓存。
 func (s *Store) SetSession(ctx context.Context, reqID int64, id string) error {
-	_, err := s.conn.ExecCtx(ctx, `UPDATE requirement_repos SET session_id = $2 WHERE requirement_id = $1 AND is_target`, reqID, id)
+	_, err := s.conn.ExecCtx(ctx, `UPDATE requirement_repos SET session_id = $2, session_tokens = 0
+		WHERE requirement_id = $1 AND is_target`, reqID, id)
+	return err
+}
+
+// SetSessionTokens 记录当前 AI 会话最近一次请求的上下文大小（token）。
+func (s *Store) SetSessionTokens(ctx context.Context, reqID, tokens int64) error {
+	_, err := s.conn.ExecCtx(ctx, `UPDATE requirement_repos SET session_tokens = $2
+		WHERE requirement_id = $1 AND is_target`, reqID, tokens)
+	return err
+}
+
+// SetSessionSummary 记录最近一次 AI 调用的简短结论，新开会话时带入提示词。
+func (s *Store) SetSessionSummary(ctx context.Context, reqID int64, summary string) error {
+	_, err := s.conn.ExecCtx(ctx, `UPDATE requirement_repos SET session_summary = $2
+		WHERE requirement_id = $1 AND is_target`, reqID, summary)
 	return err
 }
 

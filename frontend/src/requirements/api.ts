@@ -86,6 +86,7 @@ export interface RepoCase {
 
 export interface CheckRun {
   id: number;
+  job_id: number;
   kind: 'format' | 'build' | 'lint' | 'test' | 'scan' | 'cases';
   round: number;
   is_baseline: boolean;
@@ -103,6 +104,7 @@ export interface StatusEvent {
 }
 
 export interface Job {
+  id?: number; // 旧版本后端不返回
   type: string;
   status: 'queued' | 'running' | 'succeeded' | 'failed';
   error: string;

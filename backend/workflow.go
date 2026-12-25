@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -27,6 +28,8 @@ var configFile = flag.String("f", "etc/workflow.yaml", "the config file")
 
 func main() {
 	flag.Parse()
+	// 支持把 DEEPSEEK_API_KEY 等写在 backend/.env 中，未设置的环境变量仍优先使用环境变量
+	config.LoadDotEnv(".env", filepath.Join(filepath.Dir(*configFile), "..", ".env"))
 
 	var c config.Config
 	conf.MustLoad(*configFile, &c)

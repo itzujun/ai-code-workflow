@@ -159,8 +159,8 @@ export function RequirementPage({ id }: { id: number }) {
           title={job.paused ? '已暂停' : (failedTitles[job.type] ?? 'AI 执行失败')}
           description={
             <span style={{ whiteSpace: 'pre-wrap' }}>
-              {job.type === 'code' && !job.paused && failedKinds(check_runs).length > 0 &&
-                `没有通过：${failedKinds(check_runs).map((k) => checkNames[k]).join('、')}，详情见“检查结果”。\n`}
+              {job.type === 'code' && !job.paused && failedKinds(check_runs, job.id).length > 0 &&
+                `没有通过：${failedKinds(check_runs, job.id).map((k) => checkNames[k]).join('、')}，详情见“检查结果”。\n`}
               {job.paused ? '已写的内容会保留。点击继续，会接着上次的进度执行；也可以先在对话中补充说明，发送后 AI 会带着说明继续。' : job.error}
             </span>
           }

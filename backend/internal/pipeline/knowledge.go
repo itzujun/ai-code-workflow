@@ -118,7 +118,7 @@ func (p *Pipeline) knowledgeTopic(ctx context.Context, job *store.Job, dir strin
 		if invalid != nil {
 			prompt += "\n上一次的结果没有通过检查，请修正：" + invalid.Error()
 		}
-		raw, err := p.callAI(ctx, job, store.UsageKnowledge, agent.Request{Dir: dir, System: knowledgeSystemPrompt, Prompt: prompt, Schema: knowledgeSchema}, progress)
+		raw, _, err := p.callAI(ctx, job, store.UsageKnowledge, agent.Request{Dir: dir, System: knowledgeSystemPrompt, Prompt: prompt, Schema: knowledgeSchema}, progress)
 		if err != nil {
 			return "", "", err
 		}
@@ -161,18 +161,38 @@ func ValidateKnowledge(content string) error {
 	return nil
 }
 
-// knowledgeBlock 把知识库加入其他任务的提示词。
+// knowledgeBlock 把知识库加入其他任务的提示词。知识库会随每次请求重复发送，
+// 因此每个主题和总长度都要限制，完整的文档用户在知识库页面查看。
+const (
+	maxKnowledgeTopicPrompt = 3000
+	maxKnowledgePrompt      = 12000
+)
+
 func knowledgeBlock(b *strings.Builder, docs []store.KnowledgeDoc) {
 	if len(docs) == 0 {
 		return
 	}
 	var all strings.Builder
+	chars := 0
+	var omitted []string
 	for _, t := range Topics {
 		for _, d := range docs {
-			if d.Topic == t.Key {
-				fmt.Fprintf(&all, "# %s（分支 %s，提交 %.8s）\n%s\n\n", t.Title, d.Branch, d.CommitSha, d.Content)
+			if d.Topic != t.Key {
+				continue
 			}
+			text := truncateText(d.Content, maxKnowledgeTopicPrompt)
+			part := fmt.Sprintf("# %s（分支 %s，提交 %.8s）\n%s\n\n", t.Title, d.Branch, d.CommitSha, text)
+			n := len([]rune(part))
+			if chars+n > maxKnowledgePrompt {
+				omitted = append(omitted, t.Title)
+				continue
+			}
+			all.WriteString(part)
+			chars += n
 		}
+	}
+	if len(omitted) > 0 {
+		fmt.Fprintf(&all, "（以下主题的内容较长，没有放入提示词：%s。需要时请阅读知识库或相关代码）\n", strings.Join(omitted, "、"))
 	}
 	block(b, "项目知识库，帮助你快速了解项目。它可能已经过时，与代码不一致时以代码为准", all.String())
 }

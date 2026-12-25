@@ -64,7 +64,7 @@ func NewServiceContext(ctx context.Context, c config.Config) (*ServiceContext, e
 func New(c config.Config, s *store.Store, runner agent.Runner, f forge.Forge, tracker proc.Tracker, dataDir string) *ServiceContext {
 	p := pipeline.New(s, runner, pipeline.Options{
 		WorktreesDir: filepath.Join(dataDir, "worktrees"), AITimeout: c.AI.Timeout, MaxTokens: c.AI.MaxTokens,
-		CheckTimeout: c.Worker.CheckTimeout, PollInterval: c.Worker.PollInterval, Forge: f, Tracker: tracker,
+		ContextLimit: c.AI.ContextLimit, CheckTimeout: c.Worker.CheckTimeout, PollInterval: c.Worker.PollInterval, Forge: f, Tracker: tracker,
 	})
 	return &ServiceContext{
 		Config:   c,

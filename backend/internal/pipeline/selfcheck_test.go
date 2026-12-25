@@ -27,7 +27,25 @@ func TestConfigProblem(t *testing.T) {
 
 func TestTrimOutput(t *testing.T) {
 	got := trimOutput("开头" + strings.Repeat("x", 50000) + "结尾")
-	if len([]rune(got)) > 8100 || !strings.HasPrefix(got, "开头") || !strings.HasSuffix(got, "结尾") {
-		t.Fatalf("length %d", len(got))
+	if len([]rune(got)) > 2100 || !strings.HasPrefix(got, "开头") || !strings.HasSuffix(got, "结尾") {
+		t.Fatalf("length %d", len([]rune(got)))
+	}
+}
+
+func TestSummarizeOutput(t *testing.T) {
+	body := strings.Builder{}
+	for range 100 {
+		body.WriteString("all tests passed line\n")
+	}
+	body.WriteString("--- FAIL: TestFeature (0.00s)\n    main_test.go:12: want good\n")
+	got := summarizeOutput(body.String())
+	if !strings.Contains(got, "TestFeature") || !strings.Contains(got, "main_test.go:12") || strings.Contains(got, "all tests passed line") {
+		t.Fatalf("unexpected summary: %s", got)
+	}
+	if !strings.Contains(got, "已省略") {
+		t.Fatalf("missing omitted note: %s", got)
+	}
+	if got := summarizeOutput("something went wrong\nno marker here"); !strings.Contains(got, "something went wrong") {
+		t.Fatalf("fallback lost output: %s", got)
 	}
 }

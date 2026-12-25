@@ -53,6 +53,11 @@ func (c *coding) writeAll(ctx context.Context, msgs []store.Message) (string, er
 			if _, err := c.commit(ctx, 0); err != nil {
 				return "", err
 			}
+			// 每一步使用新的 AI 会话，避免把上一步的完整对话带到下一步，每次请求都重复发送
+			if err := c.rotateSession(ctx, c.req, c.progress,
+				fmt.Sprintf("第 %d/%d 步完成，下一步使用新的 AI 会话以节省 token", i+1, len(steps))); err != nil {
+				return "", err
+			}
 		}
 		if err := c.store.SetCodeStep(ctx, c.req.Id, i+1, i == len(steps)-1); err != nil {
 			return "", err

@@ -47,6 +47,7 @@ type ChangePasswordReq struct {
 
 type CheckRun struct {
 	Id         int64  `json:"id"`
+	JobId      int64  `json:"job_id"`
 	Kind       string `json:"kind"`
 	Round      int64  `json:"round"`
 	IsBaseline bool   `json:"is_baseline"`
@@ -119,6 +120,7 @@ type Finding struct {
 }
 
 type Job struct {
+	Id             int64    `json:"id"`
 	Type           string   `json:"type"`
 	Status         string   `json:"status"`
 	Error          string   `json:"error"`

@@ -179,7 +179,7 @@ test('执行时显示当前步骤和 AI 的动作', async () => {
       { id: 2, content: '正在阅读 store.go', created_at: now },
     ],
     check_runs: [
-      { id: 1, kind: 'lint', round: 0, is_baseline: false, command: 'make lint', commit_sha: 'a', passed: false, output: '', duration_ms: 1, created_at: now },
+      { id: 1, job_id: 1, kind: 'lint', round: 0, is_baseline: false, command: 'make lint', commit_sha: 'a', passed: false, output: '', duration_ms: 1, created_at: now },
     ],
     job: { ...base.job!, type: 'code', status: 'running', phases: ['prepare', 'precheck', 'write'], started_at: now },
   }));
@@ -194,7 +194,7 @@ test('检查结果显示完成时间', async () => {
   show(<RequirementPage id={1} />, (url) => (url.endsWith('/diff') ? diff : {
     ...coded,
     check_runs: [
-      { id: 1, kind: 'lint', round: 0, is_baseline: false, command: 'make lint', commit_sha: 'a', passed: true, output: '', duration_ms: 1500, created_at: time },
+      { id: 1, job_id: 1, kind: 'lint', round: 0, is_baseline: false, command: 'make lint', commit_sha: 'a', passed: true, output: '', duration_ms: 1500, created_at: time },
     ],
   }));
   await userEvent.click(await screen.findByRole('tab', { name: '检查结果' }));

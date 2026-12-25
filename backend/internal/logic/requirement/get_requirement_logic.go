@@ -111,7 +111,7 @@ func (l *GetRequirementLogic) GetRequirement(req *types.RequirementIdReq) (*type
 		return nil, mapError(err)
 	}
 	for _, c := range runs {
-		resp.CheckRuns = append(resp.CheckRuns, types.CheckRun{Id: c.Id, Kind: c.Kind, Round: c.Round,
+		resp.CheckRuns = append(resp.CheckRuns, types.CheckRun{Id: c.Id, JobId: c.JobId, Kind: c.Kind, Round: c.Round,
 			IsBaseline: c.IsBaseline, Command: c.Command, CommitSha: c.CommitSha, Passed: c.Passed, Output: c.Output,
 			DurationMs: c.DurationMs, CreatedAt: c.CreatedAt.Format(time.RFC3339)})
 	}

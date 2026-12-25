@@ -46,12 +46,13 @@ export function countActions(events: JobEvent[]) {
   return { read: files(READ), edited: files(EDIT), searches: events.filter((e) => e.content.startsWith(SEARCH)).length };
 }
 
-/** 最近一组检查中没有通过的项目；check_runs 中新的在前。 */
-export function failedKinds(runs: CheckRun[]): CheckRun['kind'][] {
-  const [last] = runs;
+/** 最近一组检查中没有通过的项目；check_runs 中新的在前。传入 jobId 时只看该次执行的检查。 */
+export function failedKinds(runs: CheckRun[], jobId?: number): CheckRun['kind'][] {
+  const list = jobId === undefined ? runs : runs.filter((c) => c.job_id === jobId);
+  const [last] = list;
   if (!last) return [];
-  const end = runs.findIndex((c) => c.commit_sha !== last.commit_sha || c.round !== last.round);
-  const group = end < 0 ? runs : runs.slice(0, end);
+  const end = list.findIndex((c) => c.job_id !== last.job_id || c.commit_sha !== last.commit_sha || c.round !== last.round);
+  const group = end < 0 ? list : list.slice(0, end);
   return [...new Set(group.filter((c) => !c.passed).map((c) => c.kind))].reverse();
 }
 

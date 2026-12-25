@@ -40,10 +40,11 @@ func (s *Store) SaveUsage(ctx context.Context, id, jobID int64, model string, u 
 	return id, err
 }
 
-// JobTokens 返回一次执行已使用的 token 总数。
+// JobTokens 返回一次执行用于限额的 token 数：只计算非缓存的输入和输出。
+// 缓存命中虽然也计入用量统计，但价格很低，而且每次请求都会重复命中，不应算作实际消耗。
 func (s *Store) JobTokens(ctx context.Context, jobID int64) (int64, error) {
 	var n int64
-	err := s.conn.QueryRowCtx(ctx, &n, `SELECT COALESCE(sum(input_tokens + cache_read_tokens + cache_write_tokens + output_tokens), 0)::bigint
+	err := s.conn.QueryRowCtx(ctx, &n, `SELECT COALESCE(sum(input_tokens + output_tokens), 0)::bigint
 		FROM ai_usage WHERE job_id = $1`, jobID)
 	return n, err
 }

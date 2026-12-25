@@ -256,6 +256,7 @@ type (
 	}
 	CheckRun {
 		Id         int64  `json:"id"`
+		JobId      int64  `json:"job_id"`
 		Kind       string `json:"kind"`
 		Round      int64  `json:"round"`
 		IsBaseline bool   `json:"is_baseline"`
@@ -302,6 +303,7 @@ type (
 		Note   string `json:"note,optional"`
 	}
 	Job {
+		Id             int64    `json:"id"`
 		Type           string   `json:"type"`
 		Status         string   `json:"status"`
 		Error          string   `json:"error"`

@@ -259,12 +259,12 @@ func TestAIRunsChecksBeforeFinishing(t *testing.T) {
 func TestTokenLimitPausesAndKeepsChanges(t *testing.T) {
 	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: testCmd}, func(ctx context.Context, req agent.Request) string {
 		edit("feature.txt", "half")(req.Dir)
-		req.OnUsage(agent.Usage{Model: "fake", CacheRead: 6_000_000})
+		req.OnUsage(agent.Usage{Model: "fake", Input: 1_100_000, CacheRead: 6_000_000})
 		<-ctx.Done()
 		return ""
 	}, edit("feature.txt", "good"))
 	d := api.waitJob("failed")
-	if !strings.Contains(d.Job.Error, "达到上限 500 万") {
+	if !strings.Contains(d.Job.Error, "达到上限 100 万") || !strings.Contains(d.Job.Error, "不含缓存命中") {
 		t.Fatalf("error %q", d.Job.Error)
 	}
 	api.want(200, "POST", "/api/requirements/1/retry", "")
@@ -333,10 +333,12 @@ func TestLargeRequirementIsWrittenInSteps(t *testing.T) {
 	if !strings.Contains(prompts[0], "只实现后端") || !strings.Contains(prompts[1], "backend/a.go") || !strings.Contains(prompts[1], "本步实现前端") {
 		t.Fatal("steps are not described")
 	}
-	for _, s := range sessions {
-		if s == "" || s != sessions[0] {
-			t.Fatalf("one session per requirement was not reused: %v", sessions)
-		}
+	// 第 2 步使用新的会话，并带上第 1 步的摘要；之后的继续和修改沿用第 2 步的会话
+	if sessions[0] == "" || sessions[1] == "" || sessions[1] == sessions[0] || sessions[2] != sessions[1] {
+		t.Fatalf("unexpected sessions: %v", sessions)
+	}
+	if !strings.Contains(prompts[1], "之前会话的进展摘要") || !strings.Contains(prompts[1], "完成") {
+		t.Fatalf("previous summary was not passed to the new step: %s", prompts[1])
 	}
 	if !strings.Contains(prompts[2], "按钮放右边") || !strings.Contains(prompts[2], "请保留已完成的内容") || !strings.Contains(prompts[2], "尚未提交的文件") {
 		t.Fatalf("interrupted step was not resumed: %s", prompts[2])

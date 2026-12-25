@@ -41,7 +41,8 @@ type Pipeline struct {
 type Options struct {
 	WorktreesDir            string
 	AITimeout, CheckTimeout time.Duration // 单次 AI 执行、单条检查命令的超时时间
-	MaxTokens               int64         // 每次执行最多使用的 token，0 表示不限制
+	MaxTokens               int64         // 每次执行最多使用的 token（不含缓存命中），0 表示不限制
+	ContextLimit            int64         // 单个 AI 会话的上下文上限，达到后自动新开会话；0 表示不限制
 	PollInterval            time.Duration // 等待 CI 时的查询间隔
 	Forge                   forge.Forge
 	Tracker                 proc.Tracker
@@ -84,14 +85,14 @@ func (o Options) worktree(reqID int64) string {
 }
 
 // callAI 执行一次 AI 任务并记录用量，把超时和用量超限转换为可读的错误。
-func (p *Pipeline) callAI(ctx context.Context, job *store.Job, stage string, in agent.Request, progress func(string)) (json.RawMessage, error) {
+func (p *Pipeline) callAI(ctx context.Context, job *store.Job, stage string, in agent.Request, progress func(string)) (json.RawMessage, agent.Usage, error) {
 	used, err := p.store.JobTokens(ctx, job.Id)
 	if err != nil {
-		return nil, err
+		return nil, agent.Usage{}, err
 	}
 	limit := p.opts.MaxTokens
 	if limit > 0 && used >= limit {
-		return nil, tokenLimitError(used, limit)
+		return nil, agent.Usage{}, tokenLimitError(used, limit)
 	}
 	timeoutCtx, cancelTimeout := context.WithTimeout(ctx, p.opts.AITimeout)
 	defer cancelTimeout()
@@ -100,19 +101,19 @@ func (p *Pipeline) callAI(ctx context.Context, job *store.Job, stage string, in 
 	record := p.usageRecorder(ctx, job, stage)
 	in.OnUsage = func(u agent.Usage) {
 		record(u)
-		if total := used + u.Total(); limit > 0 && total >= limit {
+		if total := used + u.Input + u.Output; limit > 0 && total >= limit {
 			cancel(tokenLimitError(total, limit))
 		}
 	}
 	raw, usage, err := p.runner.Run(aiCtx, in, progress)
 	record(usage)
 	if limitErr := (*limitError)(nil); err != nil && ctx.Err() == nil && errors.As(context.Cause(aiCtx), &limitErr) {
-		return nil, limitErr
+		return nil, usage, limitErr
 	}
 	if err != nil && ctx.Err() == nil && timeoutCtx.Err() != nil {
-		return nil, fmt.Errorf("AI 执行超过 %s，已终止", p.opts.AITimeout)
+		return nil, usage, fmt.Errorf("AI 执行超过 %s，已终止", p.opts.AITimeout)
 	}
-	return raw, err
+	return raw, usage, err
 }
 
 type limitError struct{ msg string }
@@ -120,7 +121,7 @@ type limitError struct{ msg string }
 func (e *limitError) Error() string { return e.msg }
 
 func tokenLimitError(used, limit int64) error {
-	return &limitError{fmt.Sprintf("本次执行已使用 %d 万 token，达到上限 %d 万，已暂停，已写的改动会保留。请先查看执行日志：方向正确就点击继续，否则在对话中说明该怎么改。上限在后端配置文件的 AI.MaxTokens 中设置",
+	return &limitError{fmt.Sprintf("本次执行已使用 %d 万 token（不含缓存命中），达到上限 %d 万，已暂停，已写的改动会保留。请先查看执行日志：方向正确就点击继续，否则在对话中说明该怎么改。上限在后端配置文件的 AI.MaxTokens 中设置",
 		used/10000, limit/10000)}
 }
 
@@ -156,7 +157,7 @@ func (p *Pipeline) ensureSession(ctx context.Context, req *store.Requirement) (i
 	if err := p.store.SetSession(ctx, req.Id, id); err != nil {
 		return "", false, err
 	}
-	req.SessionId = id
+	req.SessionId, req.SessionTokens = id, 0
 	return id, true, nil
 }
 
@@ -218,30 +219,25 @@ func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(s
 		return err
 	}
 	prompt := buildPrompt(req, docType, prd, current, cases, msgs, kb)
-	session, fresh, err := p.ensureSession(ctx, req)
-	if err != nil {
-		return err
-	}
-	resume := ""
-	if !fresh {
-		resume = buildResumePrompt(req, docType, prd, current, msgs)
-	}
+	resume := buildResumePrompt(req, docType, prd, current, msgs)
 
 	if err := p.store.SetPhase(ctx, job.Id, phaseWrite, 0); err != nil {
 		return err
 	}
 	var invalid error
 	for range maxAttempts {
-		in := agent.Request{Dir: dir, System: systemPrompt, Schema: schema, Prompt: prompt,
-			SessionID: session, ResumePrompt: resume}
+		full, resumePrompt := prompt, resume
 		if invalid != nil {
-			in.Prompt = prompt + "\n\n上一次的结果没有通过检查，请修正后重新返回完整结果：" + invalid.Error()
-			in.ResumePrompt = "上一次的结果没有通过检查，请修正后重新返回完整结果：" + invalid.Error()
+			suffix := "\n\n上一次的结果没有通过检查，请修正后重新返回完整结果：" + invalid.Error()
+			full = prompt + suffix
+			resumePrompt = "上一次的结果没有通过检查，请修正后重新返回完整结果：" + invalid.Error()
 			progress("结果不完整，正在重新生成")
 		} else {
 			progress("AI 正在思考")
 		}
-		raw, err := p.callAI(ctx, job, docType, in, progress)
+		raw, err := p.callSession(ctx, job, docType, req, full, resumePrompt, func() agent.Request {
+			return agent.Request{Dir: dir, System: systemPrompt, Schema: schema}
+		}, progress)
 		if err != nil {
 			return err
 		}
@@ -250,6 +246,9 @@ func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(s
 			continue
 		}
 		g.Reply, g.Content, g.Questions, g.TestCases = out.Reply, out.Document, out.Questions, out.TestCases
+		if err := p.rememberSummary(ctx, req, out.Reply); err != nil {
+			return err
+		}
 		return p.store.SaveGenerated(ctx, job, g)
 	}
 	return fmt.Errorf("AI 多次返回不合格的结果：%w", invalid)

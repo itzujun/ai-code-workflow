@@ -249,7 +249,7 @@ func TestPushCodeForLocalReview(t *testing.T) {
 	// 编码中断：提交并推送未完成的改动，继续时接着写，而不是只检查
 	api, f, _ := startCoding(t, store.RepoSettings{TestCmd: "true"}, func(ctx context.Context, req agent.Request) string {
 		edit("feature.txt", "half")(req.Dir)
-		req.OnUsage(agent.Usage{Model: "fake", CacheRead: 6_000_000})
+		req.OnUsage(agent.Usage{Model: "fake", Input: 1_000_000})
 		<-ctx.Done()
 		return ""
 	}, edit("feature.txt", "good"))

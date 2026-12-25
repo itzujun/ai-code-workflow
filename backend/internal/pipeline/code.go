@@ -212,18 +212,10 @@ func (c *coding) write(ctx context.Context, msgs []store.Message, failure, step 
 	if failure != "" {
 		stage = store.UsageFix
 	}
-	session, fresh, err := c.ensureSession(ctx, c.req)
-	if err != nil {
-		return "", err
-	}
 	full := buildCodePrompt(c, files, pending, msgs, failure, step)
-	resume := ""
-	if !fresh {
-		resume = buildCodeResumePrompt(c, files, pending, msgs, failure, step)
-	}
-	raw, err := c.callAI(ctx, c.job, stage, agent.Request{
-		Dir: c.dir, Write: true, System: codeSystemPrompt, Schema: codeSchema,
-		Prompt: full, ResumePrompt: resume, Check: c.selfCheck, SessionID: session,
+	resume := buildCodeResumePrompt(c, files, pending, msgs, failure, step)
+	raw, err := c.callSession(ctx, c.job, stage, c.req, full, resume, func() agent.Request {
+		return agent.Request{Dir: c.dir, Write: true, System: codeSystemPrompt, Schema: codeSchema, Check: c.selfCheck}
 	}, c.progress)
 	if err != nil {
 		return "", err
@@ -246,7 +238,11 @@ func (c *coding) write(ctx context.Context, msgs []store.Message, failure, step 
 	if out.Summary = strings.TrimSpace(out.Summary); out.Summary == "" {
 		out.Summary = "已完成代码修改。"
 	}
-	return strings.ReplaceAll(out.Summary, "\x00", ""), c.store.SetTestRefs(ctx, c.td.Id, refs)
+	summary := strings.ReplaceAll(out.Summary, "\x00", "")
+	if err := c.rememberSummary(ctx, c.req, summary); err != nil {
+		return "", err
+	}
+	return summary, c.store.SetTestRefs(ctx, c.td.Id, refs)
 }
 
 // commit 整理并提交改动。整理命令失败时返回失败原因，改动仍会提交。

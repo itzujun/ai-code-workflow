@@ -37,33 +37,35 @@ var (
 )
 
 type Requirement struct {
-	Id           int64     `db:"id"`
-	Title        string    `db:"title"`
-	Description  string    `db:"description"`
-	TaskType     string    `db:"task_type"`
-	RiskLevel    string    `db:"risk_level"`
-	RiskReason   string    `db:"risk_reason"`
-	Status       string    `db:"status"`
-	RepoId       int64     `db:"repo_id"`
-	Repo         string    `db:"canonical_url"`
-	RepoPath     string    `db:"local_path"`
-	TestCmd      string    `db:"test_cmd"`
-	ScanCmd      string    `db:"scan_cmd"`
-	BaseBranch   string    `db:"base_branch"`
-	WorkBranch   string    `db:"branch"`
-	TargetBranch string    `db:"target_branch"` // 合并到的分支，默认是基准分支
-	BaseSha      string    `db:"base_sha"`
-	HeadSha      string    `db:"head_sha"`
-	PushedSha    string    `db:"pushed_sha"`
-	PrNumber     int64     `db:"pr_number"`
-	PrUrl        string    `db:"pr_url"`
-	MergeSha     string    `db:"merge_sha"`
-	CodeStep     int64     `db:"code_step"`  // 首次编写代码已完成的步数
-	CodeDone     bool      `db:"code_done"`  // 首次编写已全部完成
-	SessionId    string    `db:"session_id"` // 需求使用的 AI 会话，后续任务复用该会话
-	CreatedBy    string    `db:"display_name"`
-	CreatedAt    time.Time `db:"created_at"`
-	UpdatedAt    time.Time `db:"updated_at"`
+	Id             int64     `db:"id"`
+	Title          string    `db:"title"`
+	Description    string    `db:"description"`
+	TaskType       string    `db:"task_type"`
+	RiskLevel      string    `db:"risk_level"`
+	RiskReason     string    `db:"risk_reason"`
+	Status         string    `db:"status"`
+	RepoId         int64     `db:"repo_id"`
+	Repo           string    `db:"canonical_url"`
+	RepoPath       string    `db:"local_path"`
+	TestCmd        string    `db:"test_cmd"`
+	ScanCmd        string    `db:"scan_cmd"`
+	BaseBranch     string    `db:"base_branch"`
+	WorkBranch     string    `db:"branch"`
+	TargetBranch   string    `db:"target_branch"` // 合并到的分支，默认是基准分支
+	BaseSha        string    `db:"base_sha"`
+	HeadSha        string    `db:"head_sha"`
+	PushedSha      string    `db:"pushed_sha"`
+	PrNumber       int64     `db:"pr_number"`
+	PrUrl          string    `db:"pr_url"`
+	MergeSha       string    `db:"merge_sha"`
+	CodeStep       int64     `db:"code_step"`       // 首次编写代码已完成的步数
+	CodeDone       bool      `db:"code_done"`       // 首次编写已全部完成
+	SessionId      string    `db:"session_id"`      // 需求使用的 AI 会话，后续任务复用该会话
+	SessionTokens  int64     `db:"session_tokens"`  // 该会话最近一次请求的上下文大小（token）
+	SessionSummary string    `db:"session_summary"` // 最近一次调用的简短结论，新开会话时带入提示词
+	CreatedBy      string    `db:"display_name"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
 }
 
 // Stage 返回当前阶段：prd、td 或 code；终态返回空字符串。
@@ -81,7 +83,7 @@ func (r *Requirement) Stage() string {
 
 const reqSelect = `SELECT r.id, r.title, r.description, r.task_type, r.risk_level, r.risk_reason, r.status, rr.repo_id,
 	p.canonical_url, p.local_path, p.test_cmd, p.scan_cmd, rr.base_branch, rr.branch,
-	COALESCE(NULLIF(rr.target_branch, ''), rr.base_branch) AS target_branch, rr.base_sha, rr.head_sha, rr.pushed_sha, rr.pr_number, rr.pr_url, rr.merge_sha, rr.code_step, rr.code_done, rr.session_id, u.display_name, r.created_at, r.updated_at
+	COALESCE(NULLIF(rr.target_branch, ''), rr.base_branch) AS target_branch, rr.base_sha, rr.head_sha, rr.pushed_sha, rr.pr_number, rr.pr_url, rr.merge_sha, rr.code_step, rr.code_done, rr.session_id, rr.session_tokens, rr.session_summary, u.display_name, r.created_at, r.updated_at
 	FROM requirements r
 	JOIN requirement_repos rr ON rr.requirement_id = r.id AND rr.is_target
 	JOIN repos p ON p.id = rr.repo_id

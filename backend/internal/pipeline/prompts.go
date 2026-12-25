@@ -3,10 +3,18 @@ package pipeline
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/itzujun/ai-code-workflow/backend/internal/gitops"
 	"github.com/itzujun/ai-code-workflow/backend/internal/store"
+)
+
+// 提示词会随 AI 的每次请求重复发送，较长的文档和历史记录需要限制长度。
+const (
+	maxPromptDocChars  = 20000
+	maxHistoryMessages = 20
+	maxHistoryChars    = 12000
 )
 
 const systemPrompt = `你在一个 AI 开发工作流平台中工作，负责和用户澄清需求并编写文档。
@@ -71,10 +79,10 @@ func buildPrompt(r *store.Requirement, docType string, prd, current *store.Docum
 	block(&b, "任务类型和风险等级", r.TaskType+"，"+r.RiskLevel)
 	block(&b, "需求描述", r.Description)
 	if docType == store.DocTD {
-		block(&b, "已确认的 PRD", prd.Content)
+		docBlock(&b, "已确认的 PRD", prd.Content)
 	}
 	if current != nil {
-		block(&b, "当前文档，请在此基础上修改，保留用户的人工编辑", current.Content)
+		docBlock(&b, "当前文档，请在此基础上修改，保留用户的人工编辑", current.Content)
 		if current.Questions != "[]" {
 			block(&b, "当前待确认的问题", current.Questions)
 		}
@@ -84,15 +92,55 @@ func buildPrompt(r *store.Requirement, docType string, prd, current *store.Docum
 		block(&b, "当前自测用例", string(raw))
 	}
 	var history strings.Builder
-	for _, m := range msgs {
-		if m.Stage == docType {
-			writeMessage(&history, m)
-		}
+	kept, omitted := recentMessages(msgs, docType, maxHistoryMessages, maxHistoryChars)
+	if omitted > 0 {
+		fmt.Fprintf(&history, "（更早的 %d 条消息已省略）\n\n", omitted)
+	}
+	for _, m := range kept {
+		writeMessage(&history, m)
 	}
 	if history.Len() > 0 {
 		block(&b, "对话记录，请处理用户的最新消息", history.String())
 	}
 	return b.String()
+}
+
+// docBlock 把文档加入提示词，过长的文档截断并说明。
+func docBlock(b *strings.Builder, title, content string) {
+	block(b, title, truncateText(content, maxPromptDocChars))
+}
+
+// truncateText 保留前面的内容，超过长度时附加说明。
+func truncateText(s string, max int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return strings.TrimSpace(string(r[:max])) + "\n……（内容较长，后面已省略）"
+}
+
+// recentMessages 返回该阶段最近的若干条消息，以及被省略的条数。较长的历史容易让每次请求都重复发送大量内容。
+func recentMessages(msgs []store.Message, stage string, maxCount, maxChars int) (kept []store.Message, omitted int) {
+	chars, total := 0, 0
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := msgs[i]
+		if m.Stage != stage {
+			continue
+		}
+		total++
+		if len(kept) >= maxCount {
+			continue
+		}
+		n := len([]rune(m.Content))
+		if chars+n > maxChars && len(kept) > 0 {
+			continue
+		}
+		kept = append(kept, m)
+		chars += n
+	}
+	slices.Reverse(kept)
+	return kept, total - len(kept)
 }
 
 func writeMessage(b *strings.Builder, m store.Message) {
@@ -138,11 +186,11 @@ func buildResumePrompt(r *store.Requirement, docType string, prd, current *store
 	}
 	if docType == store.DocTD && current == nil {
 		// 新的 TD 可能基于人工编辑过的 PRD，发送当前的 PRD，避免会话中的版本过期
-		block(&b, "已确认的 PRD", prd.Content)
+		docBlock(&b, "已确认的 PRD", prd.Content)
 	}
 	if current != nil {
 		if current.Source == "user" {
-			block(&b, "当前文档，请在此基础上修改，保留用户的人工编辑", current.Content)
+			docBlock(&b, "当前文档，请在此基础上修改，保留用户的人工编辑", current.Content)
 			if current.Questions != "[]" {
 				block(&b, "当前待确认的问题", current.Questions)
 			}
@@ -238,8 +286,8 @@ func buildCodePrompt(c *coding, files []gitops.FileStat, pending []string, msgs 
 		if !brief {
 			knowledgeBlock(&b, c.kb)
 		}
-		block(&b, "PRD", c.prd.Content)
-		block(&b, "TD", c.td.Content)
+		docBlock(&b, "PRD", c.prd.Content)
+		docBlock(&b, "TD", c.td.Content)
 	}
 	if brief && !strings.Contains(failure, casesFailure) {
 		b.WriteString("\n用例与测试的对应关系已经保存，tests 只需要返回有变化的，没有变化时返回空数组。\n")
@@ -264,10 +312,12 @@ func buildCodePrompt(c *coding, files []gitops.FileStat, pending []string, msgs 
 		block(&b, "尚未提交的文件", strings.Join(pending, "\n"))
 	}
 	var history strings.Builder
-	for _, m := range msgs {
-		if m.Stage == store.StageCode {
-			writeMessage(&history, m)
-		}
+	kept, omitted := recentMessages(msgs, store.StageCode, maxHistoryMessages, maxHistoryChars)
+	if omitted > 0 {
+		fmt.Fprintf(&history, "（更早的 %d 条消息已省略）\n\n", omitted)
+	}
+	for _, m := range kept {
+		writeMessage(&history, m)
 	}
 	if history.Len() > 0 {
 		block(&b, "对话记录，请处理用户的最新消息", history.String())
@@ -310,10 +360,10 @@ func buildCodeResumePrompt(c *coding, files []gitops.FileStat, pending []string,
 	edited := c.req.CodeStep == 0 && !c.req.CodeDone && (c.prd.Source == "user" || c.td.Source == "user")
 	if edited {
 		if c.prd.Source == "user" {
-			block(&b, "PRD（人工编辑后的版本，请以此为准）", c.prd.Content)
+			docBlock(&b, "PRD（人工编辑后的版本，请以此为准）", c.prd.Content)
 		}
 		if c.td.Source == "user" {
-			block(&b, "TD（人工编辑后的版本，请以此为准）", c.td.Content)
+			docBlock(&b, "TD（人工编辑后的版本，请以此为准）", c.td.Content)
 			block(&b, "自测用例", caseText(c.cases))
 		}
 	}

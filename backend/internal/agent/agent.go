@@ -39,7 +39,10 @@ type Request struct {
 type Usage struct {
 	Model                                string
 	Input, CacheRead, CacheWrite, Output int64 // Input 不含缓存
-	Partial                              bool  // 任务被中断，只统计到已收到的部分
+	// Context 是最近一次模型请求的上下文大小（输入 + 缓存读写），没有收到模型响应时为 0。
+	// 用于判断会话上下文是否接近模型上限。
+	Context int64
+	Partial bool // 任务被中断，只统计到已收到的部分
 }
 
 func (u Usage) Total() int64 { return u.Input + u.CacheRead + u.CacheWrite + u.Output }
@@ -210,8 +213,14 @@ func totalUsage(res *result, messages map[string]apiUsage) Usage {
 
 func readEvents(r io.Reader, dir string, progress func(string), onUsage func(Usage)) (*result, Usage, error) {
 	var res *result
+	var context int64
 	messages := map[string]apiUsage{} // 同一条消息会分多次输出，按 ID 去重
 	br := bufio.NewReader(r)
+	finish := func() Usage {
+		u := totalUsage(res, messages)
+		u.Context = context
+		return u
+	}
 	for {
 		line, err := br.ReadBytes('\n')
 		var ev struct {
@@ -238,6 +247,7 @@ func readEvents(r io.Reader, dir string, progress func(string), onUsage func(Usa
 					messages[ev.Message.Id] = ev.Message.Usage
 					onUsage(totalUsage(nil, messages))
 				}
+				context = ev.Message.Usage.Input + ev.Message.Usage.CacheRead + ev.Message.Usage.CacheWrite
 				for _, c := range ev.Message.Content {
 					if text := narration(c.Text); c.Type == "text" && text != "" {
 						progress(NarrationPrefix + text)
@@ -259,15 +269,15 @@ func readEvents(r io.Reader, dir string, progress func(string), onUsage func(Usa
 			case "result":
 				res = &result{}
 				if err := json.Unmarshal(line, res); err != nil {
-					return nil, totalUsage(nil, messages), err
+					return nil, finish(), err
 				}
 			}
 		}
 		if err == io.EOF {
-			return res, totalUsage(res, messages), nil
+			return res, finish(), nil
 		}
 		if err != nil {
-			return res, totalUsage(res, messages), err
+			return res, finish(), err
 		}
 	}
 }

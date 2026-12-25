@@ -84,7 +84,7 @@ func (p *Pipeline) review(ctx context.Context, job *store.Job, progress func(str
 			in.Prompt += "\n上一次的结果没有通过检查，请修正：" + invalid.Error()
 		}
 		progress("AI 正在复审代码")
-		raw, err := p.callAI(ctx, job, store.UsageReview, in, progress)
+		raw, _, err := p.callAI(ctx, job, store.UsageReview, in, progress)
 		if err != nil {
 			return err
 		}
@@ -192,8 +192,8 @@ func buildReviewPrompt(c *coding, patch string, last *store.Review) string {
 		if last == nil {
 			knowledgeBlock(&b, c.kb)
 		}
-		block(&b, "PRD", c.prd.Content)
-		block(&b, "TD", c.td.Content)
+		docBlock(&b, "PRD", c.prd.Content)
+		docBlock(&b, "TD", c.td.Content)
 	}
 	if last != nil {
 		block(&b, "之前的复审结论", last.Summary)
