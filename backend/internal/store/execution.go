@@ -135,7 +135,7 @@ func (s *Store) SetCodeStep(ctx context.Context, reqID int64, step int, done boo
 	return err
 }
 
-// SetSession 记录正在使用的 AI 会话，正常结束后清空。
+// SetSession 记录需求使用的 AI 会话。同一个需求尽量复用同一个会话，以复用已读的上下文和缓存。
 func (s *Store) SetSession(ctx context.Context, reqID int64, id string) error {
 	_, err := s.conn.ExecCtx(ctx, `UPDATE requirement_repos SET session_id = $2 WHERE requirement_id = $1 AND is_target`, reqID, id)
 	return err

@@ -333,16 +333,21 @@ func TestLargeRequirementIsWrittenInSteps(t *testing.T) {
 	if !strings.Contains(prompts[0], "只实现后端") || !strings.Contains(prompts[1], "backend/a.go") || !strings.Contains(prompts[1], "本步实现前端") {
 		t.Fatal("steps are not described")
 	}
-	if sessions[0] == sessions[1] || sessions[1] != sessions[2] || !strings.Contains(prompts[2], "从中断的地方继续") || !strings.Contains(prompts[2], "按钮放右边") {
-		t.Fatalf("session was not resumed: %v", sessions)
+	for _, s := range sessions {
+		if s == "" || s != sessions[0] {
+			t.Fatalf("one session per requirement was not reused: %v", sessions)
+		}
+	}
+	if !strings.Contains(prompts[2], "按钮放右边") || !strings.Contains(prompts[2], "请保留已完成的内容") || !strings.Contains(prompts[2], "尚未提交的文件") {
+		t.Fatalf("interrupted step was not resumed: %s", prompts[2])
 	}
 
-	// 写完后的修改使用新的会话，不再分步
+	// 写完后的修改继续使用同一个会话，不再分步
 	f.push(step("frontend/a.ts", refs(1, 0), false))
 	api.want(200, "POST", "/api/requirements/1/messages", `{"content":"再改一下"}`)
 	api.waitJob("succeeded")
-	if len(prompts) != 4 || sessions[3] == sessions[2] || strings.Contains(prompts[3], "本步范围") {
-		t.Fatal("follow-up change reused the old session or steps")
+	if len(prompts) != 4 || sessions[3] != sessions[2] || strings.Contains(prompts[3], "本步范围") {
+		t.Fatalf("follow-up change did not reuse the session or described steps: %s", prompts[3])
 	}
 }
 

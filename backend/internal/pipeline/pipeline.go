@@ -3,6 +3,7 @@ package pipeline
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -145,7 +146,29 @@ func (p *Pipeline) usageRecorder(ctx context.Context, job *store.Job, stage stri
 	}
 }
 
-// generate 生成或更新当前阶段的文档。每次都传入完整上下文，因此可以安全重试，也能看到人工编辑。
+// ensureSession 返回需求使用的 AI 会话 ID，首次使用时创建并保存。
+// 同一个需求始终复用同一个会话，已读的代码、文档和对话记录都在会话中，后续调用只发送变化的部分；会话记录丢失时由调用方回退为发送完整上下文。
+func (p *Pipeline) ensureSession(ctx context.Context, req *store.Requirement) (id string, fresh bool, err error) {
+	if req.SessionId != "" {
+		return req.SessionId, false, nil
+	}
+	id = newSessionID()
+	if err := p.store.SetSession(ctx, req.Id, id); err != nil {
+		return "", false, err
+	}
+	req.SessionId = id
+	return id, true, nil
+}
+
+func newSessionID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// generate 生成或更新当前阶段的文档。同一个需求复用同一个 AI 会话，后续调用只发送任务要求和用户的新消息；
+// 文档被人工编辑过时发送当前文档，会话记录不存在时回退为发送完整上下文。
 func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(string)) error {
 	req, err := p.store.GetRequirement(ctx, job.RequirementId)
 	if err != nil {
@@ -173,13 +196,13 @@ func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(s
 		return err
 	}
 	prd, current := latest(docs, store.DocPRD), latest(docs, docType)
-	in := agent.Request{Dir: dir, System: systemPrompt, Schema: prdSchema}
+	schema := prdSchema
 	g := store.Generated{}
 	if docType == store.DocTD {
 		if prd == nil {
 			return store.ErrState
 		}
-		in.Schema, g.BasedOnId = tdSchema, prd.Id
+		schema, g.BasedOnId = tdSchema, prd.Id
 		if current != nil && current.BasedOnId != prd.Id {
 			current = nil // PRD 已更新，旧方案不再作为基础
 		}
@@ -195,15 +218,25 @@ func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(s
 		return err
 	}
 	prompt := buildPrompt(req, docType, prd, current, cases, msgs, kb)
+	session, fresh, err := p.ensureSession(ctx, req)
+	if err != nil {
+		return err
+	}
+	resume := ""
+	if !fresh {
+		resume = buildResumePrompt(req, docType, prd, current, msgs)
+	}
 
 	if err := p.store.SetPhase(ctx, job.Id, phaseWrite, 0); err != nil {
 		return err
 	}
 	var invalid error
 	for range maxAttempts {
-		in.Prompt = prompt
+		in := agent.Request{Dir: dir, System: systemPrompt, Schema: schema, Prompt: prompt,
+			SessionID: session, ResumePrompt: resume}
 		if invalid != nil {
-			in.Prompt += "\n\n上一次的结果没有通过检查，请修正后重新返回完整结果：" + invalid.Error()
+			in.Prompt = prompt + "\n\n上一次的结果没有通过检查，请修正后重新返回完整结果：" + invalid.Error()
+			in.ResumePrompt = "上一次的结果没有通过检查，请修正后重新返回完整结果：" + invalid.Error()
 			progress("结果不完整，正在重新生成")
 		} else {
 			progress("AI 正在思考")
@@ -213,7 +246,7 @@ func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(s
 			return err
 		}
 		var out output
-		if invalid = decode(raw, &out, docType, prd); invalid != nil {
+		if invalid = decode(raw, &out, docType, prd, current, cases); invalid != nil {
 			continue
 		}
 		g.Reply, g.Content, g.Questions, g.TestCases = out.Reply, out.Document, out.Questions, out.TestCases
@@ -222,7 +255,7 @@ func (p *Pipeline) generate(ctx context.Context, job *store.Job, progress func(s
 	return fmt.Errorf("AI 多次返回不合格的结果：%w", invalid)
 }
 
-func decode(raw json.RawMessage, out *output, docType string, prd *store.Document) error {
+func decode(raw json.RawMessage, out *output, docType string, prd, current *store.Document, cases []store.TestCase) error {
 	if strings.Contains(string(raw), `\u0000`) {
 		return errors.New("结果包含无效字符")
 	}
@@ -232,14 +265,23 @@ func decode(raw json.RawMessage, out *output, docType string, prd *store.Documen
 	if strings.TrimSpace(out.Reply) == "" {
 		return errors.New("reply 不能为空")
 	}
+	if strings.TrimSpace(out.Document) == "" {
+		if current == nil {
+			return errors.New("document 不能为空")
+		}
+		out.Document = current.Content // 没有修改文档时保留当前版本
+	}
 	if err := ValidateDocument(docType, out.Document); err != nil {
 		return err
 	}
-	if docType == store.DocTD {
-		return validateTestCases(prd.Content, out.TestCases)
+	if docType != store.DocTD {
+		out.TestCases = nil
+		return nil
 	}
-	out.TestCases = nil
-	return nil
+	if len(out.TestCases) == 0 && current != nil {
+		out.TestCases = cases // 没有修改用例时保留当前用例
+	}
+	return validateTestCases(prd.Content, out.TestCases)
 }
 
 func latest(docs []store.Document, docType string) *store.Document {

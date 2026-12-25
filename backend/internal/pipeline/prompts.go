@@ -19,14 +19,17 @@ const systemPrompt = `你在一个 AI 开发工作流平台中工作，负责和
 - questions 只放必须由用户决定的问题，每次最多 5 个，并给出你的建议。能从代码中得到答案的不要问。用户让你自行决定时，写明采用的假设，不再提问。
 - 文档使用 Markdown，章节使用二级标题，标题文字与要求完全一致。
 - reply 是给用户看的简短说明：这次做了什么改动，需要用户决定什么。不要重复文档全文。
-- document 必须是完整文档，不能只返回改动部分。`
+- 修改文档时 document 返回完整文档，不能只返回改动部分；不需要修改文档时返回空字符串，平台会保留当前文档。
+- 不需要修改自测用例时 test_cases 返回空数组，平台会保留当前用例。`
 
 const prdSchema = `{"type":"object","additionalProperties":false,"required":["reply","document","questions"],"properties":{
-"reply":{"type":"string"},"document":{"type":"string"},"questions":{"type":"array","items":{"type":"string"}}}}`
+"reply":{"type":"string"},"document":{"type":"string","description":"完整文档；不需要修改时返回空字符串"},
+"questions":{"type":"array","items":{"type":"string"}}}}`
 
 const tdSchema = `{"type":"object","additionalProperties":false,"required":["reply","document","questions","test_cases"],"properties":{
-"reply":{"type":"string"},"document":{"type":"string"},"questions":{"type":"array","items":{"type":"string"}},
-"test_cases":{"type":"array","items":{"type":"object","additionalProperties":false,
+"reply":{"type":"string"},"document":{"type":"string","description":"完整文档；不需要修改时返回空字符串"},
+"questions":{"type":"array","items":{"type":"string"}},
+"test_cases":{"type":"array","description":"完整的自测用例列表；不需要修改时返回空数组","items":{"type":"object","additionalProperties":false,
 "required":["code","ac_codes","title","priority","kind","preconditions","steps","expected"],"properties":{
 "code":{"type":"string"},"ac_codes":{"type":"array","items":{"type":"string"}},"title":{"type":"string"},
 "priority":{"type":"string","enum":["P0","P1","P2"]},"kind":{"type":"string","enum":["auto","manual"]},
@@ -102,6 +105,62 @@ func writeMessage(b *strings.Builder, m store.Message) {
 
 func block(b *strings.Builder, title, body string) {
 	fmt.Fprintf(b, "\n=== %s ===\n%s\n", title, strings.TrimSpace(body))
+}
+
+// pendingUserMessages 返回该阶段最后一条 AI 回复之后用户发来的消息，按时间顺序排列。
+func pendingUserMessages(msgs []store.Message, stage string) []store.Message {
+	var out []store.Message
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := msgs[i]
+		if m.Stage != stage {
+			continue
+		}
+		if m.Role != "user" {
+			break
+		}
+		out = append([]store.Message{m}, out...)
+	}
+	return out
+}
+
+// buildResumePrompt 构造在已有会话中继续生成文档时发送的消息。
+// 需求、文档和对话记录已在会话中，这里只发送任务要求、人工编辑过的文档和用户的新消息；
+// 会话记录不存在时由 agent 改用完整提示。
+func buildResumePrompt(r *store.Requirement, docType string, prd, current *store.Document, msgs []store.Message) string {
+	var b strings.Builder
+	task := prdTask
+	if docType == store.DocTD {
+		task = tdTask
+	}
+	fmt.Fprintf(&b, task+"\n", strings.Join(headings[docType], "、"))
+	if r.RiskLevel == "L3" && docType == store.DocTD {
+		b.WriteString("- 这是高风险任务，“风险与回滚”必须给出可执行的回滚步骤。\n")
+	}
+	if docType == store.DocTD && current == nil {
+		// 新的 TD 可能基于人工编辑过的 PRD，发送当前的 PRD，避免会话中的版本过期
+		block(&b, "已确认的 PRD", prd.Content)
+	}
+	if current != nil {
+		if current.Source == "user" {
+			block(&b, "当前文档，请在此基础上修改，保留用户的人工编辑", current.Content)
+			if current.Questions != "[]" {
+				block(&b, "当前待确认的问题", current.Questions)
+			}
+		} else {
+			b.WriteString("\n当前文档是之前生成的版本，没有人工修改。\n")
+		}
+	}
+	msgs = pendingUserMessages(msgs, docType)
+	if len(msgs) == 0 {
+		b.WriteString("\n请继续完成当前文档。\n")
+		return b.String()
+	}
+	var history strings.Builder
+	for _, m := range msgs {
+		writeMessage(&history, m)
+	}
+	block(&b, "用户的最新消息，请处理", history.String())
+	return b.String()
 }
 
 const codeSystemPrompt = `你在一个 AI 开发工作流平台中工作，负责按照已确认的方案编写代码。
@@ -212,6 +271,85 @@ func buildCodePrompt(c *coding, files []gitops.FileStat, pending []string, msgs 
 	}
 	if history.Len() > 0 {
 		block(&b, "对话记录，请处理用户的最新消息", history.String())
+	}
+	if fixing {
+		block(&b, "没有通过的检查", failure)
+	}
+	return b.String()
+}
+
+// buildCodeResumePrompt 构造在需求的会话中继续编码时发送的消息。
+// 会话中已有 PRD、TD、自测用例和之前的改动，只发送这次需要处理的新信息。
+func buildCodeResumePrompt(c *coding, files []gitops.FileStat, pending []string, msgs []store.Message, failure, step string) string {
+	var b strings.Builder
+	fixing := failure != ""
+	newMsg := !fixing && pendingMessage(msgs)
+	reviewed := newMsg && msgs[len(msgs)-1].Auto
+	user := newMsg && !msgs[len(msgs)-1].Auto
+	switch {
+	case fixing:
+		b.WriteString("任务：上一次的改动没有通过检查，请修复。先看失败原因，只阅读相关的文件。\n")
+	case reviewed:
+		b.WriteString("任务：处理 AI 复审发现的严重问题。只阅读与这些问题有关的代码。\n")
+	case user:
+		b.WriteString("任务：根据用户的最新意见修改代码。\n")
+		if len(pending) > 0 {
+			b.WriteString("上次执行被中断，已有部分改动，请保留已完成的内容。\n")
+		}
+	case len(pending) > 0:
+		b.WriteString("任务：上次编写代码时被中断，已有部分改动。请先了解已完成的内容，再补齐剩余部分，不要重写已完成的代码。\n")
+	case c.req.CodeStep == 0 && !c.req.CodeDone && len(files) == 0:
+		b.WriteString("任务：根据已确认的 PRD 和 TD 编写代码和测试。\n")
+	default:
+		b.WriteString("任务：继续完成当前的代码编写。\n")
+	}
+	if step != "" {
+		block(&b, "本步范围", step)
+	}
+	// 人工编辑过的文档不在会话中，开始编码时发送一次
+	edited := c.req.CodeStep == 0 && !c.req.CodeDone && (c.prd.Source == "user" || c.td.Source == "user")
+	if edited {
+		if c.prd.Source == "user" {
+			block(&b, "PRD（人工编辑后的版本，请以此为准）", c.prd.Content)
+		}
+		if c.td.Source == "user" {
+			block(&b, "TD（人工编辑后的版本，请以此为准）", c.td.Content)
+			block(&b, "自测用例", caseText(c.cases))
+		}
+	}
+	if c.repo.CommitDocs {
+		fmt.Fprintf(&b, "\nPRD、TD 和自测用例在 %sreq-%d 目录中，需要时再阅读。\n", docsPrefix, c.req.Id)
+	} else if !edited {
+		b.WriteString("\nPRD、TD 和自测用例与之前会话中的一致。\n")
+	}
+	if len(files) > 0 {
+		var list strings.Builder
+		for _, f := range files {
+			fmt.Fprintf(&list, "%s（+%d -%d）\n", f.Path, f.Additions, f.Deletions)
+		}
+		title := "之前已经修改的文件，请先阅读"
+		if step != "" && c.req.CodeStep > 0 {
+			title = "上一步已经修改的文件，按需阅读"
+		}
+		if fixing || reviewed {
+			title = "之前已经修改的文件，只阅读与问题有关的"
+		}
+		block(&b, title, list.String())
+	}
+	if len(pending) > 0 {
+		block(&b, "尚未提交的文件", strings.Join(pending, "\n"))
+	}
+	if fixing || reviewed || user {
+		b.WriteString("\n用例与测试的对应关系已经保存，tests 只需要返回有变化的，没有变化时返回空数组。\n")
+	}
+	if reviewed || user {
+		for _, m := range pendingUserMessages(msgs, store.StageCode) {
+			title := "用户的最新消息，请处理"
+			if m.Auto {
+				title = "复审意见，请处理"
+			}
+			block(&b, title, m.Content)
+		}
 	}
 	if fixing {
 		block(&b, "没有通过的检查", failure)

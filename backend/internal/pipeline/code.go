@@ -85,11 +85,6 @@ func (p *Pipeline) code(ctx context.Context, job *store.Job, progress func(strin
 			}
 		}
 		needAI = failure != ""
-		if !needAI {
-			if err := c.setSession(ctx, ""); err != nil {
-				return err
-			}
-		}
 	}
 
 	for round := 0; needAI; round++ {
@@ -217,21 +212,19 @@ func (c *coding) write(ctx context.Context, msgs []store.Message, failure, step 
 	if failure != "" {
 		stage = store.UsageFix
 	}
-	session, resume, err := c.session(ctx, msgs, failure)
+	session, fresh, err := c.ensureSession(ctx, c.req)
 	if err != nil {
 		return "", err
 	}
+	full := buildCodePrompt(c, files, pending, msgs, failure, step)
+	resume := ""
+	if !fresh {
+		resume = buildCodeResumePrompt(c, files, pending, msgs, failure, step)
+	}
 	raw, err := c.callAI(ctx, c.job, stage, agent.Request{
 		Dir: c.dir, Write: true, System: codeSystemPrompt, Schema: codeSchema,
-		Prompt: buildCodePrompt(c, files, pending, msgs, failure, step), Check: c.selfCheck,
-		SessionID: session, ResumePrompt: resume,
+		Prompt: full, ResumePrompt: resume, Check: c.selfCheck, SessionID: session,
 	}, c.progress)
-	// 只有暂停和服务停止时保留会话。出错或用量超限时，下次用新的会话，避免带着过长或走偏的上下文。
-	if ctx.Err() == nil {
-		if err := c.setSession(ctx, ""); err != nil {
-			return "", err
-		}
-	}
 	if err != nil {
 		return "", err
 	}

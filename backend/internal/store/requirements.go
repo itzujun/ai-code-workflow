@@ -60,7 +60,7 @@ type Requirement struct {
 	MergeSha     string    `db:"merge_sha"`
 	CodeStep     int64     `db:"code_step"`  // 首次编写代码已完成的步数
 	CodeDone     bool      `db:"code_done"`  // 首次编写已全部完成
-	SessionId    string    `db:"session_id"` // 被中断、可以继续的 AI 会话
+	SessionId    string    `db:"session_id"` // 需求使用的 AI 会话，后续任务复用该会话
 	CreatedBy    string    `db:"display_name"`
 	CreatedAt    time.Time `db:"created_at"`
 	UpdatedAt    time.Time `db:"updated_at"`

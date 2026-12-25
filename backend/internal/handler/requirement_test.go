@@ -106,6 +106,12 @@ func (f *fakeRunner) last() agent.Request {
 	return f.reqs[len(f.reqs)-1]
 }
 
+func (f *fakeRunner) at(i int) agent.Request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reqs[i]
+}
+
 func setupRequirement(t *testing.T) (*client, *fakeRunner, *store.Store) {
 	t.Helper()
 	f := &fakeRunner{stopped: make(chan struct{})}
@@ -180,6 +186,10 @@ func TestRequirementToConfirmedTD(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.last().Dir, "main.go")); err != nil {
 		t.Fatal("AI cannot see the repository")
 	}
+	session := f.at(0).SessionID
+	if session == "" || f.at(0).ResumePrompt != "" {
+		t.Fatalf("first call did not start a session: %+v", f.at(0))
+	}
 	approve := func(d types.RequirementDetail) string { return body(map[string]any{"document_id": d.Documents[0].Id}) }
 	api.want(409, "POST", "/api/requirements/1/approvals", approve(d)) // 有待确认问题
 
@@ -189,6 +199,9 @@ func TestRequirementToConfirmedTD(t *testing.T) {
 	d = api.waitJob("succeeded")
 	if !strings.Contains(f.last().Prompt, "不需要提醒") || d.Documents[0].Version != 2 {
 		t.Fatalf("message was not used: %+v", d.Documents[0])
+	}
+	if last := f.last(); last.SessionID != session || !strings.Contains(last.ResumePrompt, "不需要提醒") {
+		t.Fatalf("follow-up did not reuse the session: %+v", last)
 	}
 	api.want(409, "POST", "/api/requirements/1/approvals", approve(old)) // 旧版本
 
@@ -211,6 +224,12 @@ func TestRequirementToConfirmedTD(t *testing.T) {
 	if p := f.last().Prompt; !strings.Contains(p, "人工补充") || !strings.Contains(p, "AC-2") {
 		t.Fatal("prompt misses the confirmed PRD or the validation error")
 	}
+	if firstTD := f.at(2); firstTD.SessionID != session || !strings.Contains(firstTD.ResumePrompt, "人工补充") {
+		t.Fatalf("TD did not reuse the session or missed the edited PRD: %+v", firstTD)
+	}
+	if last := f.last(); last.SessionID != session || !strings.Contains(last.ResumePrompt, "上一次的结果没有通过检查") {
+		t.Fatalf("TD retry did not reuse the session: %+v", last)
+	}
 	api.want(200, "POST", "/api/requirements/1/documents", edit(d.Documents[0].Id, tdDoc+"\n人工修改"))
 	if d = api.detail(); len(d.TestCases) != 2 {
 		t.Fatal("test cases were lost after editing")
@@ -224,6 +243,30 @@ func TestRequirementToConfirmedTD(t *testing.T) {
 		t.Fatalf("not confirmed %+v", d.Requirement)
 	}
 	api.want(409, "POST", "/api/requirements/1/messages", `{"content":"x"}`)
+}
+
+func TestUnchangedDocumentKeepsContent(t *testing.T) {
+	api, f, _ := setupRequirement(t)
+	f.push(result(prdDoc, nil))
+	api.want(200, "POST", "/api/requirements", newReq)
+	d := api.waitJob("succeeded")
+	// 用户只是确认、没有修改文档时，AI 返回空文档和空用例，平台保留当前内容
+	unchanged := `{"reply":"已确认，没有修改","document":"","questions":[],"test_cases":[]}`
+	f.push(unchanged)
+	api.want(200, "POST", "/api/requirements/1/messages", `{"content":"确认"}`)
+	d = api.waitJob("succeeded")
+	if len(d.Documents) != 2 || d.Documents[0].Version != 2 || d.Documents[0].Content != prdDoc {
+		t.Fatalf("document was not kept: %+v", d.Documents)
+	}
+	f.push(result(tdDoc, nil, "AC-1", "AC-2"))
+	api.want(200, "POST", "/api/requirements/1/approvals", body(map[string]any{"document_id": d.Documents[0].Id}))
+	d = api.waitJob("succeeded")
+	f.push(unchanged)
+	api.want(200, "POST", "/api/requirements/1/messages", `{"content":"确认"}`)
+	d = api.waitJob("succeeded")
+	if d.Documents[0].Type != "td" || d.Documents[0].Version != 2 || d.Documents[0].Content != tdDoc || len(d.TestCases) != 2 {
+		t.Fatalf("td was not kept: %+v %+v", d.Documents, d.TestCases)
+	}
 }
 
 func TestReopenInvalidatesTD(t *testing.T) {

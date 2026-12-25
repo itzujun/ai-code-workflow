@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"strings"
 
@@ -62,36 +61,4 @@ func (c *coding) writeAll(ctx context.Context, msgs []store.Message) (string, er
 	}
 	c.req.CodeDone = true
 	return strings.Join(replies, "\n\n"), nil
-}
-
-// session 返回本次使用的会话 ID。上次执行被中断时返回原来的会话和继续执行的提示。
-func (c *coding) session(ctx context.Context, msgs []store.Message, failure string) (id, resume string, err error) {
-	if c.req.SessionId != "" {
-		return c.req.SessionId, resumePrompt(msgs, failure), nil
-	}
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-	id = fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
-	return id, "", c.setSession(ctx, id)
-}
-
-func (c *coding) setSession(ctx context.Context, id string) error {
-	if c.req.SessionId == id {
-		return nil
-	}
-	c.req.SessionId = id
-	return c.store.SetSession(ctx, c.req.Id, id)
-}
-
-func resumePrompt(msgs []store.Message, failure string) string {
-	var b strings.Builder
-	b.WriteString("上次执行被中断，请从中断的地方继续完成原来的任务，不要重新阅读已经了解的内容。平台可能已经整理过格式，再次修改文件前先重新读取该文件。\n")
-	if pendingMessage(msgs) {
-		block(&b, "用户的最新消息，请一并处理", msgs[len(msgs)-1].Content)
-	}
-	if failure != "" {
-		block(&b, "没有通过的检查", failure)
-	}
-	return b.String()
 }
