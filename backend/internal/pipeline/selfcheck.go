@@ -102,7 +102,12 @@ func trimOutput(s string) string {
 	return string(r[:head]) + "\n……（中间的输出已省略）……\n" + string(r[len(r)-tail:])
 }
 
-var shellSyntaxError = regexp.MustCompile(`(?im)^(/bin/)?sh: .*syntax error`)
+var (
+	shellSyntaxError = regexp.MustCompile(`(?im)^(/bin/)?sh: .*syntax error`)
+	makeMissing      = regexp.MustCompile(`(?m)^make(\[\d+\])?: \*\*\* (No rule to make target|No targets specified and no makefile found|No targets\.)`)
+	// make 进入/离开目录、等待并行任务和错误退出状态都不是失败原因。
+	makeStatus = regexp.MustCompile(`^make(\[\d+\])?: (\*\*\* \[.*\] Error \d+|Entering directory|Leaving directory|Waiting for unfinished jobs)`)
+)
 
 // configProblem 识别修改代码解决不了的失败：命令写错，或失败时没有说明原因。
 // 这类问题交给 AI 只会反复猜测，应直接提示用户。
@@ -115,6 +120,8 @@ func configProblem(kind, command string, res checks.Result) error {
 		return fmt.Errorf("%s命令无法执行：%s\n系统中找不到其中的命令，请检查拼写或是否已安装。%s", kindNames[kind], command, where)
 	case shellSyntaxError.MatchString(res.Output):
 		return fmt.Errorf("%s命令有语法错误：%s\n%s\n请检查括号和引号是否成对。%s", kindNames[kind], command, lastLines(res.Output, 5), where)
+	case makeMissing.MatchString(res.Output):
+		return fmt.Errorf("%s命令无法执行：%s\n仓库中没有 Makefile，或 Makefile 中没有对应的目标：\n%s\n请检查命令配置，或先在仓库中添加 Makefile。%s", kindNames[kind], command, lastLines(res.Output, 3), where)
 	case !explains(command, res.Output):
 		hint := "请让命令在失败时输出出错的文件和原因。"
 		if strings.Contains(res.Output+command, "gofmt -l") {
@@ -125,13 +132,14 @@ func configProblem(kind, command string, res checks.Result) error {
 	return nil
 }
 
-// explains 判断输出中是否有失败原因，忽略 make 回显的命令和退出状态。
+// explains 判断输出中是否有失败原因，忽略 make 回显的命令、状态行和退出状态。
+// make 自己报出的错误（例如找不到目标）是失败原因，不能忽略。
 func explains(command, output string) bool {
 	for _, line := range strings.Split(output, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
 		case line == "", line == command, strings.HasPrefix(line, "exit status "),
-			strings.HasPrefix(line, "make"), strings.Contains(line, " && "), strings.Contains(line, "$("):
+			makeStatus.MatchString(line) || strings.Contains(line, " && ") || strings.Contains(line, "$("):
 		default:
 			return true
 		}
