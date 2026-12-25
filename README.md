@@ -160,20 +160,27 @@ make web
 
 生成的 PRD、技术方案和代码都会自动参考知识库，人工编辑过的内容同样生效。知识库的 token 用量单独统计，不计入单个需求。
 
-<details>
-<summary>知识库的 6 个主题示例</summary>
+知识库各主题的界面示例：
+
+**架构与目录**
 
 ![架构与目录](docs/images/knowledge-architecture.png)
 
+**核心流程**
+
 ![核心流程](docs/images/knowledge-flow.png)
+
+**接口说明**
 
 ![接口说明](docs/images/knowledge-api.png)
 
+**数据模型**
+
 ![数据模型](docs/images/knowledge-data.png)
 
-![开发规范](docs/images/knowledge-conventions.png)
+**开发规范**
 
-</details>
+![开发规范](docs/images/knowledge-conventions.png)
 
 ### 3. 新建需求
 
