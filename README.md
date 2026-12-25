@@ -33,6 +33,24 @@ flowchart LR
 | TD | 技术方案、接口与数据设计、任务拆分、风险与回滚 |
 | 自测用例 | 每条验收标准对应的自动或手工用例 |
 
+## 效果展示
+
+以下截图来自实际运行页面，点击图片可查看大图。
+
+| 技术方案与自测用例 | 编码、检查与自动修复 |
+|:---:|:---:|
+| ![技术方案与自测用例](docs/images/requirement-td.png) | ![编码、检查与自动修复](docs/images/requirement-coding.png) |
+| **AI 复审与待评审** | **代码改动** |
+| ![AI 复审与待评审](docs/images/requirement-review.png) | ![代码改动](docs/images/requirement-diff.png) |
+| **合并完成与 Token 用量** | **知识库项目概览** |
+| ![合并完成与 Token 用量](docs/images/requirement-done-usage.png) | ![知识库项目概览](docs/images/knowledge-overview.png) |
+| **知识库生成中** | **架构与目录** |
+| ![知识库生成中](docs/images/knowledge-generating.png) | ![架构与目录](docs/images/knowledge-architecture.png) |
+| **核心流程** | **接口说明** |
+| ![核心流程](docs/images/knowledge-flow.png) | ![接口说明](docs/images/knowledge-api.png) |
+| **数据模型** | **开发规范** |
+| ![数据模型](docs/images/knowledge-data.png) | ![开发规范](docs/images/knowledge-conventions.png) |
+
 ## 哪些事可以交给 AI
 
 平台按风险决定自动化程度。**无论哪个等级，合并都必须由人操作，平台也不执行生产部署。**
